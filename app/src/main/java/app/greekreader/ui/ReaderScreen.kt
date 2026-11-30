@@ -19,13 +19,17 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +38,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.greekreader.data.AiSettings
 import app.greekreader.data.Library
 import app.greekreader.data.Passage
 import app.greekreader.data.ReadingPrefs
@@ -43,13 +48,16 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 fun ReaderScreen(
     library: Library,
     prefs: ReadingPrefs,
+    ai: AiSettings,
     bookId: Long,
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
     onGoToBook: (Long) -> Unit,
 ) {
     val ctx = rememberQuery(library, bookId) { library.bookContext(bookId) }
     val passages = rememberQuery(library, bookId) { library.passages(bookId) }
     var fontSize by remember { mutableFloatStateOf(prefs.fontSize) }
+    var aiTarget by remember { mutableStateOf<AiTarget?>(null) }
 
     val title = ctx?.let {
         if (it.work.bookCount > 1) "${it.work.displayTitle} · ${it.book.label}" else it.work.displayTitle
@@ -90,8 +98,21 @@ fun ReaderScreen(
                 }
         }
 
+        // Selecting text offers Translate / Parse / Define (see SelectionToolbar.kt).
+        val source = listOfNotNull(
+            ctx.authorName.takeIf { it.isNotEmpty() },
+            ctx.work.titleEng ?: ctx.work.displayTitle,
+            ctx.book.label.takeIf { ctx.work.bookCount > 1 },
+        ).joinToString(", ")
+        val view = LocalView.current
+        val toolbar = remember(view, passages) {
+            ReaderTextToolbar(view) { action, text ->
+                aiTarget = AiTarget(action, text, contextAround(passages, text, listState.firstVisibleItemIndex), source)
+            }
+        }
+
         val verse = ctx.work.isVerse
-        SelectionContainer {
+        CompositionLocalProvider(LocalTextToolbar provides toolbar) { SelectionContainer {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -113,8 +134,34 @@ fun ReaderScreen(
                     )
                 }
             }
+        } }
+
+        aiTarget?.let { target ->
+            AiSheet(
+                target = target,
+                settings = ai,
+                onDismiss = { aiTarget = null },
+                onOpenSettings = { aiTarget = null; onOpenSettings() },
+            )
         }
     }
+}
+
+/**
+ * The passages around a selection, for the AI to read it in context: the passage
+ * containing the selection (or the top visible one) plus two on each side.
+ */
+private fun contextAround(passages: List<Passage>, selection: String, visibleIndex: Int): String {
+    val probe = selection.take(40)
+    val hit = passages.indexOfFirst { probe in it.text }
+    val center = if (hit >= 0) hit else visibleIndex.coerceIn(0, (passages.size - 1).coerceAtLeast(0))
+    val from = (center - 2).coerceAtLeast(0)
+    val to = (center + 2).coerceAtMost(passages.size - 1)
+    if (from > to) return ""
+    return (from..to).joinToString("\n") { i ->
+        val p = passages[i]
+        if (p.ref.isNotEmpty() && p.para <= 1) "${p.ref} ${p.text}" else p.text
+    }.take(4000)
 }
 
 /** Poetry: one line per row, line numbers every fifth line in a left gutter. */

@@ -23,6 +23,7 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
                 onAuthor = { nav.navigate("works/$it") },
                 onContinue = { nav.navigate("reader/$it") },
                 onAbout = { nav.navigate("about") },
+                onSettings = { nav.navigate("settings") },
             )
         }
         composable("works/{authorId}", idArg("authorId")) { entry ->
@@ -48,8 +49,10 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
             ReaderScreen(
                 library = library,
                 prefs = vm.prefs,
+                ai = vm.ai,
                 bookId = entry.arguments!!.getLong("bookId"),
                 onBack = { nav.popBackStack() },
+                onOpenSettings = { nav.navigate("settings") },
                 onGoToBook = { id ->
                     // Replace the current reader rather than stacking books.
                     nav.navigate("reader/$id") {
@@ -57,6 +60,9 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
                     }
                 },
             )
+        }
+        composable("settings") {
+            SettingsScreen(ai = vm.ai, onBack = { nav.popBackStack() })
         }
         composable("about") {
             AboutScreen(library = library, vm = vm, onBack = { nav.popBackStack() })

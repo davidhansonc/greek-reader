@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ fun AuthorsScreen(
     onAuthor: (Long) -> Unit,
     onContinue: (Long) -> Unit,
     onAbout: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val authors = rememberQuery(library) { library.authors() }
     val lastRead = remember { prefs.lastRead() }
@@ -47,6 +49,7 @@ fun AuthorsScreen(
     ScreenScaffold(
         title = "Greek Reader",
         actions = {
+            IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
             IconButton(onClick = onAbout) { Icon(Icons.Filled.Info, contentDescription = "About") }
         },
     ) { padding ->
