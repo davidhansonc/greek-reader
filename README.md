@@ -13,13 +13,15 @@ pipeline/      Python: TEI XML → greek.db (SQLite)
   parse_tei.py     parse one TEI file by its CTS citation scheme
   build_db.py      build greek.db from both corpora
   overrides.yaml   author names in Greek, title fixes, exclusions
+  corrections.json text fixes found while reading (applied by build_db.py)
+  corrections_tool.py  merge app exports, list fixes, write upstream issue text
   check_report.py  CI guard: fail if the library shrank
   make_manifest.py write manifest.json for the app's updater
 corpora/       the two corpora (git-ignored)
 app/           Android app (Kotlin, Jetpack Compose)
 .github/workflows/
   android.yml          builds a debug APK on every push
-  build-library.yml    monthly: rebuild greek.db if upstream changed, publish it
+  build-library.yml    monthly (and on corrections.json changes): rebuild greek.db, publish it
 LICENSES/TEXTS.md      CC BY-SA attribution for the texts
 ```
 
@@ -59,6 +61,34 @@ last book) is keyed by work URN + book ref + passage ref + para.
 
 `para` is 0 for ordinary passages. A few late commentaries are cited only by
 very long units; those are split into paragraphs (para 1, 2, ...) sharing one ref.
+
+## Fixing errors in the texts
+
+1. **In the app:** select the wrong text (within one line or section), choose **Fix**, type the
+   correction, and pick a kind. *Reading* means a deliberate departure from the printed edition,
+   not a digitization typo. The fix shows right away with a light tint. It is saved on the phone
+   and laid over greek.db, so it survives library updates.
+2. **Export:** go to Settings → Text corrections → **Export** and save the JSON (Drive, email, etc.).
+3. **Merge into the repo:**
+   ```bash
+   cd pipeline
+   python corrections_tool.py merge ~/Downloads/corrections.json
+   git add corrections.json && git commit -m "Text corrections" && git push
+   ```
+   The push triggers *Build library*, which bakes the fixes into the published greek.db.
+4. **Report upstream:** `python corrections_tool.py issues --source perseus` (or `first1k`)
+   prints a Markdown table per work to paste into an issue on
+   [canonical-greekLit](https://github.com/PerseusDL/canonical-greekLit/issues) or
+   [First1KGreek](https://github.com/OpenGreekAndLatin/First1KGreek/issues). It leaves out
+   *Reading* fixes and any the last build found already fixed upstream.
+
+Each fix is anchored by work URN + book ref + passage ref + para, then by the original
+string and which occurrence of it is in the passage. On each build, `build_report.json`
+lists fixes that upstream has now made (`built_in`, safe to delete) and ones whose
+text no longer matches (`stale`, needs a look). The app's Text corrections screen shows
+the same status per fix, with a button to remove the ones already in the library.
+The matching logic exists twice, in `Patcher` (app/.../data/Corrections.kt) and
+`apply_to_passage` (pipeline/corrections_tool.py); keep them in step.
 
 ## Publishing library updates
 

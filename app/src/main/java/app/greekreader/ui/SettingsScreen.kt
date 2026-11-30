@@ -37,7 +37,12 @@ import app.greekreader.data.AiSettings
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(ai: AiSettings, onBack: () -> Unit) {
+fun SettingsScreen(
+    ai: AiSettings,
+    correctionCount: Int,
+    onCorrections: () -> Unit,
+    onBack: () -> Unit,
+) {
     var key by remember { mutableStateOf(ai.apiKey) }
     var showKey by remember { mutableStateOf(false) }
     var model by remember { mutableStateOf(ai.model) }
@@ -128,6 +133,17 @@ fun SettingsScreen(ai: AiSettings, onBack: () -> Unit) {
                     "sent to Anthropic. Nothing else from the app is sent.",
                 style = MaterialTheme.typography.bodySmall,
             )
+
+            HorizontalDivider()
+            Text("Text corrections", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Select wrong text in the reader and choose Fix. Your fixes show on top of the library text. " +
+                    "Export them to add to the project's corrections file.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedButton(onClick = onCorrections) {
+                Text(if (correctionCount == 0) "View corrections" else "View corrections ($correctionCount)")
+            }
         }
     }
 }

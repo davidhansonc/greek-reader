@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.greekreader.data.AiSettings
+import app.greekreader.data.CorrectionStore
 import app.greekreader.data.Library
 import app.greekreader.data.LibraryInstaller
 import app.greekreader.data.LibraryManifest
@@ -41,6 +42,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     val installer = LibraryInstaller(app)
     val prefs = ReadingPrefs(app)
     val ai = AiSettings(app)
+    val corrections = CorrectionStore(app)
 
     var state: LibraryState by mutableStateOf(LibraryState.Loading)
         private set

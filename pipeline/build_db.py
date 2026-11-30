@@ -11,6 +11,9 @@ Usage:
     python build_db.py --out greek.db
     python build_db.py --only tlg0012 tlg0016   # just these authors (dev)
     python build_db.py --fts                # also build a full-text search index
+
+Text fixes in corrections.json (exported from the app's Text corrections screen,
+merged with corrections_tool.py) are applied to passage text as it is written.
 """
 from __future__ import annotations
 
@@ -27,6 +30,7 @@ from pathlib import Path
 import yaml
 from lxml import etree
 
+from corrections_tool import CorrectionIndex
 from parse_tei import ParseError, parse_file
 
 HERE = Path(__file__).resolve().parent
@@ -164,6 +168,7 @@ def book_label(level: str, n: str) -> str:
 
 def build(out: Path, only: set[str] | None, fts: bool) -> dict:
     ov = load_overrides()
+    fixes = CorrectionIndex.load(HERE / "corrections.json")
     t0 = time.time()
     authors, works = scan(only, ov)
 
@@ -173,7 +178,8 @@ def build(out: Path, only: set[str] | None, fts: bool) -> dict:
     db = sqlite3.connect(out)
     db.executescript(SCHEMA)
 
-    stats = {"authors": 0, "works": 0, "books": 0, "passages": 0, "failed": [], "work_urns": []}
+    stats = {"authors": 0, "works": 0, "books": 0, "passages": 0, "failed": [], "work_urns": [],
+             "work_urns_ed": []}
     author_ids: dict[str, int] = {}
 
     for wurn in sorted(works):
@@ -214,6 +220,7 @@ def build(out: Path, only: set[str] | None, fts: bool) -> dict:
         work_id = cur.lastrowid
         stats["works"] += 1
         stats["work_urns"].append(wurn)
+        stats["work_urns_ed"].append(ed.urn)
 
         # Single-level works normally become one book. But if their units are
         # huge (some commentaries are cited only by "chapter"), make each unit a book.
@@ -237,7 +244,9 @@ def build(out: Path, only: set[str] | None, fts: bool) -> dict:
             # Long passages are stored one paragraph per row (same ref, para = 1, 2, ...).
             chunks = p.paras if p.paras else [p.text]
             for k, chunk in enumerate(chunks):
-                rows.append((book_ids[bref], pref, k + 1 if p.paras else 0, len(rows), chunk))
+                para = k + 1 if p.paras else 0
+                chunk = fixes.apply(ed.urn, bref, pref, para, chunk)
+                rows.append((book_ids[bref], pref, para, len(rows), chunk))
         db.executemany("INSERT INTO passages(book_id, ref, para, ord, text) VALUES (?,?,?,?,?)", rows)
         stats["books"] += len(book_ids)
         stats["passages"] += len(rows)
@@ -260,6 +269,8 @@ def build(out: Path, only: set[str] | None, fts: bool) -> dict:
     db.execute("VACUUM")
     db.close()
 
+    stats["corrections"] = fixes.report(built_works=set(stats["work_urns_ed"]))
+    stats.pop("work_urns_ed")
     stats["seconds"] = round(time.time() - t0, 1)
     stats["size_mb"] = round(out.stat().st_size / 1e6, 1)
     return stats
@@ -277,7 +288,10 @@ def main(argv=None):
     args.report.write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
     failed = stats.pop("failed")
     stats.pop("work_urns")
+    fx = stats.pop("corrections")
     print(json.dumps(stats))
+    print(f"corrections: {fx['applied']} applied, {len(fx['built_in'])} already upstream, "
+          f"{len(fx['stale'])} stale", file=sys.stderr)
     print(f"{len(failed)} edition(s) failed to parse; see {args.report.name}", file=sys.stderr)
 
 

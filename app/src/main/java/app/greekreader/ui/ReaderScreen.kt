@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -25,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -39,16 +41,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.greekreader.data.AiSettings
+import app.greekreader.data.CorrectionStore
 import app.greekreader.data.Library
 import app.greekreader.data.Passage
+import app.greekreader.data.Patcher
 import app.greekreader.data.ReadingPrefs
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 @Composable
 fun ReaderScreen(
     library: Library,
     prefs: ReadingPrefs,
     ai: AiSettings,
+    corrections: CorrectionStore,
     bookId: Long,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -58,6 +64,9 @@ fun ReaderScreen(
     val passages = rememberQuery(library, bookId) { library.passages(bookId) }
     var fontSize by remember { mutableFloatStateOf(prefs.fontSize) }
     var aiTarget by remember { mutableStateOf<AiTarget?>(null) }
+    var fixTarget by remember { mutableStateOf<FixTarget?>(null) }
+    var fixMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     val title = ctx?.let {
         if (it.work.bookCount > 1) "${it.work.displayTitle} · ${it.book.label}" else it.work.displayTitle
@@ -81,6 +90,18 @@ fun ReaderScreen(
         val workUrn = ctx.work.urn
         val bookRef = ctx.book.ref
         LaunchedEffect(bookId) { prefs.saveLastRead(workUrn, bookRef, title) }
+        val verse = ctx.work.isVerse
+
+        // Your corrections (CorrectionStore) laid over the library text, with the changed spans marked.
+        val fixes = corrections.forBook(workUrn, bookRef)
+        val shown = remember(passages, fixes) {
+            val byPassage = fixes.groupBy { it.ref to it.para }
+            passages.map { p ->
+                val cs = byPassage[p.ref to p.para] ?: return@map Shown(p, emptyList())
+                val patched = Patcher.apply(p.text, cs)
+                Shown(p.copy(text = patched.text), patched.spans)
+            }
+        }
 
         // Restore the saved position by citation ref (row ids change between library versions).
         val startIndex = remember(passages) {
@@ -105,13 +126,40 @@ fun ReaderScreen(
             ctx.book.label.takeIf { ctx.work.bookCount > 1 },
         ).joinToString(", ")
         val view = LocalView.current
-        val toolbar = remember(view, passages) {
-            ReaderTextToolbar(view) { action, text ->
-                aiTarget = AiTarget(action, text, contextAround(passages, text, listState.firstVisibleItemIndex), source)
-            }
+        val toolbar = remember(view, shown) {
+            ReaderTextToolbar(
+                view,
+                onAiAction = { action, text ->
+                    val texts = shown.map { it.passage }
+                    aiTarget = AiTarget(action, text, contextAround(texts, text, listState.firstVisibleItemIndex), source)
+                },
+                onFix = { text ->
+                    // Fixes are anchored in the library's own text, so look the selection up there.
+                    val sel = Patcher.nfc(text)
+                    val first = listState.firstVisibleItemIndex
+                    val hits = passages.indices.filter { sel in passages[it].text }
+                    if (hits.isEmpty()) {
+                        fixMessage = if (shown.any { sel in it.passage.text }) {
+                            "That selection includes text you've already corrected. Delete that correction " +
+                                "(Settings → Text corrections) and make one fix covering both."
+                        } else {
+                            "Select text within a single ${if (verse) "line" else "section"}, " +
+                                "without the section number."
+                        }
+                    } else {
+                        val i = hits.minBy { if (it >= first) it - first else first - it + passages.size }
+                        val p = passages[i]
+                        fixTarget = FixTarget(
+                            passage = p,
+                            selection = sel,
+                            offsets = Patcher.occurrences(p.text, sel),
+                            citation = listOfNotNull(bookRef, p.ref.takeIf { it.isNotEmpty() }).joinToString("."),
+                        )
+                    }
+                },
+            )
         }
 
-        val verse = ctx.work.isVerse
         CompositionLocalProvider(LocalTextToolbar provides toolbar) { SelectionContainer {
             LazyColumn(
                 state = listState,
@@ -123,8 +171,8 @@ fun ReaderScreen(
                     bottom = padding.calculateBottomPadding() + 24.dp,
                 ),
             ) {
-                itemsIndexed(passages, key = { _, p -> p.id }) { i, p ->
-                    if (verse) VerseLine(p, i == 0, fontSize) else ProseBlock(p, fontSize)
+                itemsIndexed(shown, key = { _, s -> s.passage.id }) { i, s ->
+                    if (verse) VerseLine(s, i == 0, fontSize) else ProseBlock(s, fontSize)
                 }
                 item {
                     BookFooter(
@@ -142,6 +190,31 @@ fun ReaderScreen(
                 settings = ai,
                 onDismiss = { aiTarget = null },
                 onOpenSettings = { aiTarget = null; onOpenSettings() },
+            )
+        }
+
+        fixTarget?.let { t ->
+            FixTextDialog(
+                target = t,
+                onDismiss = { fixTarget = null },
+                onSave = { corrected, occurrence, kind, note ->
+                    fixTarget = null
+                    scope.launch {
+                        corrections.add(
+                            workUrn = workUrn, bookRef = bookRef, ref = t.passage.ref, para = t.passage.para,
+                            original = t.selection, corrected = corrected, occurrence = occurrence,
+                            kind = kind, note = note, source = ctx.work.source, label = title,
+                        )
+                    }
+                },
+            )
+        }
+
+        fixMessage?.let { msg ->
+            AlertDialog(
+                onDismissRequest = { fixMessage = null },
+                confirmButton = { TextButton(onClick = { fixMessage = null }) { Text("OK") } },
+                text = { Text(msg) },
             )
         }
     }
@@ -164,9 +237,17 @@ private fun contextAround(passages: List<Passage>, selection: String, visibleInd
     }.take(4000)
 }
 
+/** A passage as displayed: corrections applied, [fixed] = the corrected character ranges. */
+private data class Shown(val passage: Passage, val fixed: List<IntRange>)
+
+/** Corrected text gets a light tint so you can see what differs from the library. */
+@Composable
+private fun fixedStyle() = SpanStyle(background = MaterialTheme.colorScheme.tertiaryContainer)
+
 /** Poetry: one line per row, line numbers every fifth line in a left gutter. */
 @Composable
-private fun VerseLine(p: Passage, first: Boolean, fontSize: Float) {
+private fun VerseLine(s: Shown, first: Boolean, fontSize: Float) {
+    val p = s.passage
     val number = p.ref.substringAfterLast('.')
     val showNumber = first || (number.toIntOrNull()?.let { it % 5 == 0 } ?: true)
     Row(Modifier.fillMaxWidth()) {
@@ -179,8 +260,12 @@ private fun VerseLine(p: Passage, first: Boolean, fontSize: Float) {
                 )
             }
         }
+        val style = fixedStyle()
         Text(
-            p.text,
+            buildAnnotatedString {
+                append(p.text)
+                s.fixed.forEach { addStyle(style, it.first, it.last + 1) }
+            },
             fontFamily = GreekFont,
             fontSize = fontSize.sp,
             lineHeight = (fontSize * 1.45f).sp,
@@ -190,8 +275,10 @@ private fun VerseLine(p: Passage, first: Boolean, fontSize: Float) {
 
 /** Prose: each section is a paragraph, its ref shown inline. Split paragraphs repeat no ref. */
 @Composable
-private fun ProseBlock(p: Passage, fontSize: Float) {
+private fun ProseBlock(s: Shown, fontSize: Float) {
+    val p = s.passage
     val refColor = MaterialTheme.colorScheme.primary
+    val style = fixedStyle()
     val text = buildAnnotatedString {
         if (p.para <= 1 && p.ref.isNotEmpty()) {
             withStyle(SpanStyle(fontSize = 0.65.em, fontWeight = FontWeight.Bold, color = refColor)) {
@@ -199,7 +286,9 @@ private fun ProseBlock(p: Passage, fontSize: Float) {
             }
             append(" ")
         }
+        val base = length
         append(p.text)
+        s.fixed.forEach { addStyle(style, base + it.first, base + it.last + 1) }
     }
     Text(
         text,

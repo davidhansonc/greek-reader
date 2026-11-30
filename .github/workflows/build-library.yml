@@ -3,6 +3,8 @@
 name: Build library
 
 on:
+  push:
+    paths: [pipeline/corrections.json]
   schedule:
     - cron: "23 10 1 * *"     # monthly: the 1st at 10:23 UTC
   workflow_dispatch:
@@ -45,7 +47,7 @@ jobs:
           bash pipeline/fetch.sh
           code=$?
           set -e
-          if [ "$code" = 10 ] || [ "${{ inputs.force }}" = "true" ]; then
+          if [ "$code" = 10 ] || [ "${{ inputs.force }}" = "true" ] || [ "${{ github.event_name }}" = "push" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           elif [ "$code" = 0 ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
