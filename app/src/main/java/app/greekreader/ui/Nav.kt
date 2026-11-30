@@ -1,0 +1,65 @@
+package app.greekreader.ui
+
+import androidx.compose.runtime.Composable
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import app.greekreader.LibraryViewModel
+import app.greekreader.data.Library
+
+/** Authors -> Works -> Books -> Reader. Works with a single book skip the Books list. */
+@Composable
+fun AppNav(library: Library, vm: LibraryViewModel) {
+    val nav = rememberNavController()
+    val idArg = { name: String -> listOf(navArgument(name) { type = NavType.LongType }) }
+
+    NavHost(nav, startDestination = "authors") {
+        composable("authors") {
+            AuthorsScreen(
+                library = library,
+                prefs = vm.prefs,
+                onAuthor = { nav.navigate("works/$it") },
+                onContinue = { nav.navigate("reader/$it") },
+                onAbout = { nav.navigate("about") },
+            )
+        }
+        composable("works/{authorId}", idArg("authorId")) { entry ->
+            WorksScreen(
+                library = library,
+                authorId = entry.arguments!!.getLong("authorId"),
+                onBack = { nav.popBackStack() },
+                onWork = { work ->
+                    if (work.bookCount == 1) nav.navigate("reader/${work.firstBookId}")
+                    else nav.navigate("books/${work.id}")
+                },
+            )
+        }
+        composable("books/{workId}", idArg("workId")) { entry ->
+            BooksScreen(
+                library = library,
+                workId = entry.arguments!!.getLong("workId"),
+                onBack = { nav.popBackStack() },
+                onBook = { nav.navigate("reader/$it") },
+            )
+        }
+        composable("reader/{bookId}", idArg("bookId")) { entry ->
+            ReaderScreen(
+                library = library,
+                prefs = vm.prefs,
+                bookId = entry.arguments!!.getLong("bookId"),
+                onBack = { nav.popBackStack() },
+                onGoToBook = { id ->
+                    // Replace the current reader rather than stacking books.
+                    nav.navigate("reader/$id") {
+                        popUpTo("reader/{bookId}") { inclusive = true }
+                    }
+                },
+            )
+        }
+        composable("about") {
+            AboutScreen(library = library, vm = vm, onBack = { nav.popBackStack() })
+        }
+    }
+}

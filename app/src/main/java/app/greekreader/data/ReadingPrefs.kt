@@ -1,0 +1,45 @@
+package app.greekreader.data
+
+import android.content.Context
+
+/** Reading position, last book read, and display settings. Keyed by URN/refs, never row ids. */
+class ReadingPrefs(context: Context) {
+    private val prefs = context.getSharedPreferences("reader", Context.MODE_PRIVATE)
+
+    var fontSize: Float
+        get() = prefs.getFloat("font_size", 20f)
+        set(v) = prefs.edit().putFloat("font_size", v.coerceIn(12f, 40f)).apply()
+
+    var installedVersion: Long
+        get() = prefs.getLong("installed_version", 0L)
+        set(v) = prefs.edit().putLong("installed_version", v).apply()
+
+    data class Position(val ref: String, val para: Int)
+    data class LastRead(val workUrn: String, val bookRef: String?, val label: String)
+
+    fun savePosition(workUrn: String, bookRef: String?, ref: String, para: Int) {
+        prefs.edit().putString(posKey(workUrn, bookRef), "$para|$ref").apply()
+    }
+
+    fun position(workUrn: String, bookRef: String?): Position? {
+        val v = prefs.getString(posKey(workUrn, bookRef), null) ?: return null
+        val para = v.substringBefore('|').toIntOrNull() ?: return null
+        return Position(v.substringAfter('|'), para)
+    }
+
+    fun saveLastRead(workUrn: String, bookRef: String?, label: String) {
+        prefs.edit()
+            .putString("last_work", workUrn)
+            .putString("last_book", bookRef ?: "")
+            .putString("last_label", label)
+            .apply()
+    }
+
+    fun lastRead(): LastRead? {
+        val urn = prefs.getString("last_work", null) ?: return null
+        val ref = prefs.getString("last_book", "")?.takeIf { it.isNotEmpty() }
+        return LastRead(urn, ref, prefs.getString("last_label", "") ?: "")
+    }
+
+    private fun posKey(workUrn: String, bookRef: String?) = "pos|$workUrn|${bookRef ?: ""}"
+}

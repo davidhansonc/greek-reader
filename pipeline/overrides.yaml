@@ -1,0 +1,37 @@
+# Manual fixes applied by build_db.py on top of the corpus metadata.
+# Keys are TLG/author ids (e.g. tlg0012) and CTS work URNs.
+
+# Author display names. name_grc is shown in the table of contents
+# when present; the corpora rarely supply Greek author names.
+authors:
+  tlg0012: {name_grc: "Ὅμηρος"}
+  tlg0020: {name_grc: "Ἡσίοδος"}
+  tlg0085: {name_grc: "Αἰσχύλος"}
+  tlg0011: {name_grc: "Σοφοκλῆς"}
+  tlg0006: {name_grc: "Εὐριπίδης"}
+  tlg0019: {name_grc: "Ἀριστοφάνης"}
+  tlg0016: {name_grc: "Ἡρόδοτος"}
+  tlg0003: {name_grc: "Θουκυδίδης"}
+  tlg0032: {name_grc: "Ξενοφῶν"}
+  tlg0059: {name_grc: "Πλάτων"}
+  tlg0086: {name_grc: "Ἀριστοτέλης"}
+  tlg0007: {name_grc: "Πλούταρχος"}
+  tlg0526: {name_eng: "Josephus", name_grc: "Ἰώσηπος"}
+  tlg0018: {name_eng: "Philo", name_grc: "Φίλων"}
+  tlg1443: {name_grc: "Ἰγνάτιος"}
+  tlg0527: {name_eng: "Septuagint"}
+
+# Per-work fixes:
+#   title_eng / title_grc: replace the title
+#   edition: force a specific edition URN instead of the automatic choice
+works: {}
+  # urn:cts:greekLit:tlg0012.tlg001:
+  #   title_eng: "Iliad"
+  #   edition: "urn:cts:greekLit:tlg0012.tlg001.perseus-grc2"
+
+# Leave these out of the database entirely.
+exclude_authors: []
+  # - tlg0031        # e.g. the New Testament
+
+exclude_works: []
+  # - urn:cts:greekLit:tlg0527.tlg001

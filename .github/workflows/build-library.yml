@@ -1,0 +1,81 @@
+# Rebuilds greek.db when Perseus or First1KGreek change, and publishes it
+# (greek.db.gz + manifest.json) to the "library" release, where the app looks.
+name: Build library
+
+on:
+  schedule:
+    - cron: "23 10 1 * *"     # monthly: the 1st at 10:23 UTC
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if the corpora have not changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency: build-library
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: library
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r pipeline/requirements.txt
+
+      - name: Get the previous release's corpus versions and report
+        run: |
+          mkdir -p corpora prev
+          gh release download "$TAG" --pattern VERSIONS --dir corpora || true
+          gh release download "$TAG" --pattern build_report.json --dir prev || true
+
+      - name: Fetch corpora
+        id: fetch
+        run: |
+          set +e
+          bash pipeline/fetch.sh
+          code=$?
+          set -e
+          if [ "$code" = 10 ] || [ "${{ inputs.force }}" = "true" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif [ "$code" = 0 ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            exit "$code"
+          fi
+
+      - name: Build database
+        if: steps.fetch.outputs.changed == 'true'
+        run: python pipeline/build_db.py --out dist/greek.db
+
+      - name: Compare with the previous build
+        if: steps.fetch.outputs.changed == 'true'
+        run: python pipeline/check_report.py prev/build_report.json pipeline/build_report.json
+
+      - name: Compress and write manifest
+        if: steps.fetch.outputs.changed == 'true'
+        run: |
+          gzip -9 -k dist/greek.db
+          python pipeline/make_manifest.py dist/greek.db dist/greek.db.gz \
+            --url "https://github.com/${{ github.repository }}/releases/download/$TAG/greek.db.gz" \
+            --out dist/manifest.json
+
+      - name: Publish to the "library" release
+        if: steps.fetch.outputs.changed == 'true'
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Library" --latest=false \
+              --notes "Greek text database used by the app. Updated automatically by the Build library workflow."
+          fi
+          gh release upload "$TAG" dist/greek.db.gz corpora/VERSIONS pipeline/build_report.json --clobber
+          # Manifest last, so the app never sees it pointing at a file still uploading.
+          gh release upload "$TAG" dist/manifest.json --clobber
