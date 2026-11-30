@@ -1,6 +1,13 @@
 package app.greekreader.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -45,6 +52,7 @@ fun AuthorsScreen(
         lastRead?.let { library.findBook(it.workUrn, it.bookRef) }
     }
     var filter by rememberSaveable { mutableStateOf("") }
+    val keyboard = LocalSoftwareKeyboardController.current
 
     ScreenScaffold(
         title = "Greek Reader",
@@ -58,44 +66,58 @@ fun AuthorsScreen(
         val shown = if (folded.isEmpty()) authors else authors.filter {
             folded in foldForSearch(it.nameEng) || (it.nameGrc != null && folded in foldForSearch(it.nameGrc))
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-            if (continueId != null && lastRead != null && filter.isEmpty()) {
-                item {
-                    Card(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .clickable { onContinue(continueId) },
-                    ) {
-                        ListItem(
-                            overlineContent = { Text("Continue reading") },
-                            headlineContent = { Text(lastRead.label, fontFamily = GreekFont) },
-                        )
+        // The search box sits above the list, not inside it: as a list item it was
+        // rebuilt whenever the list above it changed, which dropped focus and the keyboard.
+        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+            OutlinedTextField(
+                value = filter,
+                onValueChange = { filter = it },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (filter.isNotEmpty()) {
+                        IconButton(onClick = { filter = "" }) {
+                            Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                placeholder = { Text("Search authors") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            LazyColumn(
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
+            ) {
+                if (continueId != null && lastRead != null && filter.isEmpty()) {
+                    item(key = "continue") {
+                        Card(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .clickable { onContinue(continueId) },
+                        ) {
+                            ListItem(
+                                overlineContent = { Text("Continue reading") },
+                                headlineContent = { Text(lastRead.label, fontFamily = GreekFont) },
+                            )
+                        }
                     }
                 }
-            }
-            item {
-                OutlinedTextField(
-                    value = filter,
-                    onValueChange = { filter = it },
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    placeholder = { Text("Search authors") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-            items(shown, key = { it.id }) { a ->
-                ListItem(
-                    headlineContent = { Text(a.nameGrc ?: a.nameEng, fontFamily = GreekFont) },
-                    supportingContent = {
-                        val n = if (a.workCount == 1) "1 work" else "${a.workCount} works"
-                        Text(if (a.nameGrc != null) "${a.nameEng} · $n" else n)
-                    },
-                    modifier = Modifier.clickable { onAuthor(a.id) },
-                )
-                HorizontalDivider()
+                items(shown, key = { it.id }) { a ->
+                    ListItem(
+                        headlineContent = { Text(a.nameGrc ?: a.nameEng, fontFamily = GreekFont) },
+                        supportingContent = {
+                            val n = if (a.workCount == 1) "1 work" else "${a.workCount} works"
+                            Text(if (a.nameGrc != null) "${a.nameEng} · $n" else n)
+                        },
+                        modifier = Modifier.clickable { onAuthor(a.id) },
+                    )
+                    HorizontalDivider()
+                }
             }
         }
     }
