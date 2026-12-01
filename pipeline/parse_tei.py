@@ -139,7 +139,12 @@ def element_text(el: etree._Element) -> str:
             return
         drop = tag in DROP_TAGS or (in_choice and tag in CHOICE_DROP)
         if not drop:
-            if tag in ("l", "p", "lb", "lg", "sp", "speaker") and parts:
+            # Block-level boundaries become a space. Plato's dialogues in Perseus mark
+            # each change of speaker with an empty <milestone unit="para"/> and no
+            # whitespace, which otherwise runs the sentences together ("φράζε.ἀλλὰ").
+            breaks = tag in ("l", "p", "lb", "lg", "sp", "speaker") or (
+                tag == "milestone" and node.get("unit") == "para")
+            if breaks and parts:
                 parts.append(" ")
             if node.text:
                 parts.append(node.text)

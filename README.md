@@ -68,7 +68,8 @@ very long units; those are split into paragraphs (para 1, 2, ...) sharing one re
    correction, and pick a kind. *Reading* means a deliberate departure from the printed edition,
    not a digitization typo. The fix shows right away with a light tint. It is saved on the phone
    and laid over greek.db, so it survives library updates.
-2. **Export:** go to Settings → Text corrections → **Export** and save the JSON (Drive, email, etc.).
+2. **Export:** go to Settings → Text corrections → **Save file** and save `corrections.json`
+   to Downloads or Drive, then get it onto the Mac (e.g. `~/Downloads/corrections.json`).
 3. **Merge into the repo:**
    ```bash
    cd pipeline

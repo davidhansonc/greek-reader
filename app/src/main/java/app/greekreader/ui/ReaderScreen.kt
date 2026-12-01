@@ -32,7 +32,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,7 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.greekreader.data.AiSettings
+import app.greekreader.data.Correction
 import app.greekreader.data.CorrectionStore
+import app.greekreader.data.FixSpan
 import app.greekreader.data.Library
 import app.greekreader.data.Passage
 import app.greekreader.data.Patcher
@@ -66,6 +71,7 @@ fun ReaderScreen(
     var aiTarget by remember { mutableStateOf<AiTarget?>(null) }
     var fixTarget by remember { mutableStateOf<FixTarget?>(null) }
     var fixMessage by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<Correction?>(null) }
     val scope = rememberCoroutineScope()
 
     val title = ctx?.let {
@@ -171,8 +177,10 @@ fun ReaderScreen(
                     bottom = padding.calculateBottomPadding() + 24.dp,
                 ),
             ) {
+                // Tapping tinted (corrected) text opens that fix for editing.
+                val onFixTap: (String) -> Unit = { id -> editing = fixes.firstOrNull { it.id == id } }
                 itemsIndexed(shown, key = { _, s -> s.passage.id }) { i, s ->
-                    if (verse) VerseLine(s, i == 0, fontSize) else ProseBlock(s, fontSize)
+                    if (verse) VerseLine(s, i == 0, fontSize, onFixTap) else ProseBlock(s, fontSize, onFixTap)
                 }
                 item {
                     BookFooter(
@@ -210,6 +218,21 @@ fun ReaderScreen(
             )
         }
 
+        editing?.let { c ->
+            EditFixDialog(
+                correction = c,
+                onDismiss = { editing = null },
+                onSave = { corrected, kind, note ->
+                    editing = null
+                    scope.launch { corrections.update(c.id, corrected, kind, note) }
+                },
+                onDelete = {
+                    editing = null
+                    scope.launch { corrections.delete(setOf(c.id)) }
+                },
+            )
+        }
+
         fixMessage?.let { msg ->
             AlertDialog(
                 onDismissRequest = { fixMessage = null },
@@ -237,16 +260,26 @@ private fun contextAround(passages: List<Passage>, selection: String, visibleInd
     }.take(4000)
 }
 
-/** A passage as displayed: corrections applied, [fixed] = the corrected character ranges. */
-private data class Shown(val passage: Passage, val fixed: List<IntRange>)
+/** A passage as displayed: corrections applied, [fixed] = where each correction landed. */
+private data class Shown(val passage: Passage, val fixed: List<FixSpan>)
 
 /** Corrected text gets a light tint so you can see what differs from the library. */
 @Composable
-private fun fixedStyle() = SpanStyle(background = MaterialTheme.colorScheme.tertiaryContainer)
+private fun fixedStyle() = TextLinkStyles(style = SpanStyle(background = MaterialTheme.colorScheme.tertiaryContainer))
+
+/** Tint each corrected span and make it tappable; [base] = where the passage text starts in the builder. */
+private fun AnnotatedString.Builder.markFixes(
+    fixed: List<FixSpan>, base: Int, style: TextLinkStyles, onTap: (String) -> Unit,
+) {
+    fixed.forEach { f ->
+        val link = LinkAnnotation.Clickable(tag = f.id, styles = style) { onTap(f.id) }
+        addLink(link, base + f.range.first, base + f.range.last + 1)
+    }
+}
 
 /** Poetry: one line per row, line numbers every fifth line in a left gutter. */
 @Composable
-private fun VerseLine(s: Shown, first: Boolean, fontSize: Float) {
+private fun VerseLine(s: Shown, first: Boolean, fontSize: Float, onFixTap: (String) -> Unit) {
     val p = s.passage
     val number = p.ref.substringAfterLast('.')
     val showNumber = first || (number.toIntOrNull()?.let { it % 5 == 0 } ?: true)
@@ -264,7 +297,7 @@ private fun VerseLine(s: Shown, first: Boolean, fontSize: Float) {
         Text(
             buildAnnotatedString {
                 append(p.text)
-                s.fixed.forEach { addStyle(style, it.first, it.last + 1) }
+                markFixes(s.fixed, 0, style, onFixTap)
             },
             fontFamily = GreekFont,
             fontSize = fontSize.sp,
@@ -275,7 +308,7 @@ private fun VerseLine(s: Shown, first: Boolean, fontSize: Float) {
 
 /** Prose: each section is a paragraph, its ref shown inline. Split paragraphs repeat no ref. */
 @Composable
-private fun ProseBlock(s: Shown, fontSize: Float) {
+private fun ProseBlock(s: Shown, fontSize: Float, onFixTap: (String) -> Unit) {
     val p = s.passage
     val refColor = MaterialTheme.colorScheme.primary
     val style = fixedStyle()
@@ -288,7 +321,7 @@ private fun ProseBlock(s: Shown, fontSize: Float) {
         }
         val base = length
         append(p.text)
-        s.fixed.forEach { addStyle(style, base + it.first, base + it.last + 1) }
+        markFixes(s.fixed, base, style, onFixTap)
     }
     Text(
         text,

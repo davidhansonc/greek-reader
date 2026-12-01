@@ -87,8 +87,11 @@ enum class PatchState {
     STALE,
 }
 
-/** A passage's text after corrections, with the corrected ranges for highlighting. */
-data class Patched(val text: String, val spans: List<IntRange>, val states: Map<String, PatchState>)
+/** Where one correction landed in the patched text. */
+data class FixSpan(val range: IntRange, val id: String)
+
+/** A passage's text after corrections, with the corrected ranges for highlighting and tapping. */
+data class Patched(val text: String, val spans: List<FixSpan>, val states: Map<String, PatchState>)
 
 object Patcher {
     fun nfc(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFC)
@@ -128,13 +131,13 @@ object Patcher {
         }
         // Rebuild left to right, tracking where each replacement lands.
         val sb = StringBuilder()
-        val spans = mutableListOf<IntRange>()
+        val spans = mutableListOf<FixSpan>()
         var cursor = 0
         for ((r, c) in located.sortedBy { it.first.first }) {
             sb.append(source, cursor, r.first)
             val start = sb.length
             sb.append(c.corrected)
-            if (c.corrected.isNotEmpty()) spans += start until sb.length
+            if (c.corrected.isNotEmpty()) spans += FixSpan(start until sb.length, c.id)
             cursor = r.last + 1
         }
         sb.append(source, cursor, source.length)
@@ -167,6 +170,17 @@ class CorrectionStore(context: Context) {
         )
         save(all + c)
     }
+
+    suspend fun update(id: String, corrected: String, kind: CorrectionKind, note: String?) = save(
+        all.map {
+            if (it.id != id) it
+            else it.copy(
+                corrected = Patcher.nfc(corrected),
+                kind = kind,
+                note = note?.trim()?.takeIf { n -> n.isNotEmpty() },
+            )
+        },
+    )
 
     suspend fun delete(ids: Set<String>) = save(all.filterNot { it.id in ids })
 

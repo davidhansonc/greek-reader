@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.greekreader.data.Correction
 import app.greekreader.data.CorrectionKind
 import app.greekreader.data.Passage
 
@@ -42,37 +44,86 @@ data class FixTarget(
     val citation: String,       // e.g. "1.5"
 )
 
-/** Edit a selection. Asks which occurrence when the selection appears more than once in the passage. */
+/** New fix for a selection. Asks which occurrence when the selection appears more than once in the passage. */
 @Composable
 fun FixTextDialog(
     target: FixTarget,
     onDismiss: () -> Unit,
     onSave: (corrected: String, occurrence: Int, kind: CorrectionKind, note: String) -> Unit,
+) = FixForm(
+    title = "Fix text · ${target.citation}",
+    original = target.selection,
+    passageText = target.passage.text,
+    offsets = target.offsets,
+    initialCorrected = target.selection,
+    initialKind = CorrectionKind.TYPO,
+    initialNote = "",
+    onDismiss = onDismiss,
+    onSave = onSave,
+    onDelete = null,
+)
+
+/** Edit or delete a saved correction. The anchor (original text and which occurrence) stays as it was. */
+@Composable
+fun EditFixDialog(
+    correction: Correction,
+    onDismiss: () -> Unit,
+    onSave: (corrected: String, kind: CorrectionKind, note: String) -> Unit,
+    onDelete: () -> Unit,
 ) {
-    var corrected by remember { mutableStateOf(target.selection) }
+    val c = correction
+    FixForm(
+        title = "Edit fix · ${c.citation}",
+        original = c.original,
+        passageText = null,
+        offsets = emptyList(),
+        initialCorrected = c.corrected,
+        initialKind = c.kind,
+        initialNote = c.note.orEmpty(),
+        onDismiss = onDismiss,
+        onSave = { corrected, _, kind, note -> onSave(corrected, kind, note) },
+        onDelete = onDelete,
+    )
+}
+
+@Composable
+private fun FixForm(
+    title: String,
+    original: String,
+    passageText: String?,
+    offsets: List<Int>,
+    initialCorrected: String,
+    initialKind: CorrectionKind,
+    initialNote: String,
+    onDismiss: () -> Unit,
+    onSave: (corrected: String, occurrence: Int, kind: CorrectionKind, note: String) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    var corrected by remember { mutableStateOf(initialCorrected) }
     var occurrence by remember { mutableIntStateOf(0) }
-    var kind by remember { mutableStateOf(CorrectionKind.TYPO) }
-    var note by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf(initialKind) }
+    var note by remember { mutableStateOf(initialNote) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Fix text · ${target.citation}") },
+        title = { Text(title) },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("Library text", style = MaterialTheme.typography.labelMedium)
-                Text(target.selection, fontFamily = GreekFont, fontSize = 20.sp)
+                Text(original, fontFamily = GreekFont, fontSize = 20.sp)
 
-                if (target.offsets.size > 1) {
+                if (passageText != null && offsets.size > 1) {
                     Text(
-                        "This appears ${target.offsets.size} times in ${target.citation}. Which one?",
+                        "This appears ${offsets.size} times in the passage. Which one?",
                         style = MaterialTheme.typography.labelMedium,
                     )
-                    target.offsets.forEachIndexed { i, at ->
+                    offsets.forEachIndexed { i, at ->
                         Choice(selected = occurrence == i, onClick = { occurrence = i }) {
-                            Text(snippet(target.passage.text, at, target.selection.length), fontFamily = GreekFont)
+                            Text(snippet(passageText, at, original.length), fontFamily = GreekFont)
                         }
                     }
                 }
@@ -110,12 +161,31 @@ fun FixTextDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = corrected.trim() != target.selection,
+                enabled = corrected.trim() != original,
                 onClick = { onSave(corrected.trim(), occurrence, kind, note) },
             ) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                if (onDelete != null) {
+                    TextButton(
+                        onClick = { confirmDelete = true },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Delete") }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
     )
+
+    if (confirmDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            text = { Text("Delete this fix? The passage goes back to the library text.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep") } },
+        )
+    }
 }
 
 @Composable

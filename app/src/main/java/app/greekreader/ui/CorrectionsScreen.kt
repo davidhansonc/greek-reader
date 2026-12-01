@@ -1,6 +1,8 @@
 package app.greekreader.ui
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,7 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -25,11 +31,14 @@ import app.greekreader.data.CorrectionStore
 import app.greekreader.data.Library
 import app.greekreader.data.PatchState
 import app.greekreader.data.Patcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Every saved correction, newest first, with whether it still applies to the
- * current library. Export sends them all as JSON for pipeline/corrections.json.
+ * current library. "Save file" writes them all as corrections.json (Downloads, Drive, ...)
+ * for pipeline/corrections_tool.py merge; "Share" sends the same JSON as text.
  */
 @Composable
 fun CorrectionsScreen(library: Library, store: CorrectionStore, onBack: () -> Unit) {
@@ -38,12 +47,34 @@ fun CorrectionsScreen(library: Library, store: CorrectionStore, onBack: () -> Un
     val list = store.all.sortedByDescending { it.createdAt }
     val states = rememberQuery(library, store.all) { stateOf(library, store.all) }
     val builtIn = states?.filterValues { it == PatchState.BUILT_IN }?.keys.orEmpty()
+    var saveResult by remember { mutableStateOf<String?>(null) }
+
+    // System "Save as" screen: the user picks Downloads, Drive, etc.
+    val saveFile = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val json = store.exportJson()
+        scope.launch {
+            saveResult = try {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
+                }
+                "Saved ${store.all.size} corrections."
+            } catch (e: Exception) {
+                "Couldn't save: ${e.message ?: e}"
+            }
+        }
+    }
 
     ScreenScaffold(
         title = "Text corrections",
-        subtitle = "${list.size} saved",
+        subtitle = saveResult ?: "${list.size} saved",
         onBack = onBack,
         actions = {
+            TextButton(enabled = list.isNotEmpty(), onClick = { saveFile.launch("corrections.json") }) {
+                Text("Save file")
+            }
             TextButton(enabled = list.isNotEmpty(), onClick = {
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "application/json"
@@ -51,7 +82,7 @@ fun CorrectionsScreen(library: Library, store: CorrectionStore, onBack: () -> Un
                     putExtra(Intent.EXTRA_TEXT, store.exportJson())
                 }
                 context.startActivity(Intent.createChooser(send, "Export corrections"))
-            }) { Text("Export") }
+            }) { Text("Share") }
         },
     ) { padding ->
         if (list.isEmpty()) {
