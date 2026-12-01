@@ -281,13 +281,15 @@ private fun AnnotatedString.Builder.markFixes(
 
 /**
  * Each "\n" in a passage is a change of speaker (see pipeline/parse_tei.py).
- * Start each new speaker's line with a first-line indent.
+ * Make each speaker's part its own paragraph with a first-line indent. The ranges
+ * are contiguous (each one takes the gap character at its end), so the paragraph
+ * boundaries alone break the lines, with no blank line between them.
  */
 private fun AnnotatedString.Builder.indentSpeakers(text: String, base: Int) {
     var nl = text.indexOf('\n')
     while (nl >= 0) {
         val next = text.indexOf('\n', nl + 1)
-        val end = if (next < 0) base + text.length else base + next
+        val end = if (next < 0) base + text.length else base + next + 1
         if (base + nl + 1 < end) {
             addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = 1.5.em)), base + nl + 1, end)
         }
@@ -338,7 +340,10 @@ private fun ProseBlock(s: Shown, fontSize: Float, onFixTap: (String) -> Unit) {
             append(" ")
         }
         val base = length
-        append(p.text)
+        // The "\n"s become spaces here (same length, so fix offsets still line up);
+        // indentSpeakers' paragraph styles do the line breaking. A literal "\n" at a
+        // paragraph-style boundary would render as an extra blank line.
+        append(p.text.replace('\n', ' '))
         markFixes(s.fixed, base, style, onFixTap)
         indentSpeakers(p.text, base)
     }
