@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Owl of Athena launcher icon (108x108 adaptive-icon viewport) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+  <group android:scaleX="0.8" android:scaleY="0.8" android:pivotX="54" android:pivotY="54">
+    <path android:pathData="M30,80 Q54,76 80,79" android:strokeColor="#4E5F2A" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M72,78.5 Q78,71 86,72 Q80,79 72,78.5 Z" android:fillColor="#5F7A35"/>
+    <path android:pathData="M36,79.5 Q29,73 22,75 Q28,82 36,79.5 Z" android:fillColor="#5F7A35"/>
+    <path android:pathData="M36.0,61.0 A18.0,19.0 0 1,0 72.0,61.0 A18.0,19.0 0 1,0 36.0,61.0 Z" android:fillColor="#6B5A45"/>
+    <path android:pathData="M37.0,42.0 A17.0,15.0 0 1,0 71.0,42.0 A17.0,15.0 0 1,0 37.0,42.0 Z" android:fillColor="#6B5A45"/>
+    <path android:pathData="M38,38 L41,29 L47,33 Z" android:fillColor="#6B5A45"/>
+    <path android:pathData="M70,38 L67,29 L61,33 Z" android:fillColor="#6B5A45"/>
+    <path android:pathData="M37,52 Q33,66 42,77 Q45,64 41,52 Z" android:fillColor="#57493A"/>
+    <path android:pathData="M71,52 Q75,66 66,77 Q63,64 67,52 Z" android:fillColor="#57493A"/>
+    <path android:pathData="M43.0,64.0 A11.0,13.0 0 1,0 65.0,64.0 A11.0,13.0 0 1,0 43.0,64.0 Z" android:fillColor="#B09A78"/>
+    <path android:pathData="M38.5,42.0 A8.5,8.5 0 1,0 55.5,42.0 A8.5,8.5 0 1,0 38.5,42.0 Z" android:fillColor="#B09A78"/>
+    <path android:pathData="M52.5,42.0 A8.5,8.5 0 1,0 69.5,42.0 A8.5,8.5 0 1,0 52.5,42.0 Z" android:fillColor="#B09A78"/>
+    <path android:pathData="M40.8,42.0 A6.2,6.2 0 1,0 53.2,42.0 A6.2,6.2 0 1,0 40.8,42.0 Z" android:fillColor="#C9A44A"/>
+    <path android:pathData="M54.8,42.0 A6.2,6.2 0 1,0 67.2,42.0 A6.2,6.2 0 1,0 54.8,42.0 Z" android:fillColor="#C9A44A"/>
+    <path android:pathData="M42.0,42.0 A5.0,5.0 0 1,0 52.0,42.0 A5.0,5.0 0 1,0 42.0,42.0 Z" android:fillColor="#F7F0DC"/>
+    <path android:pathData="M56.0,42.0 A5.0,5.0 0 1,0 66.0,42.0 A5.0,5.0 0 1,0 56.0,42.0 Z" android:fillColor="#F7F0DC"/>
+    <path android:pathData="M44.7,42.5 A2.8,2.8 0 1,0 50.3,42.5 A2.8,2.8 0 1,0 44.7,42.5 Z" android:fillColor="#2B2420"/>
+    <path android:pathData="M57.7,42.5 A2.8,2.8 0 1,0 63.3,42.5 A2.8,2.8 0 1,0 57.7,42.5 Z" android:fillColor="#2B2420"/>
+    <path android:pathData="M51.5,48 L56.5,48 L54,53 Z" android:fillColor="#C9A44A"/>
+    <path android:pathData="M50,60 l2,2 l2,-2 M54,60 l2,2 l2,-2 M48,65 l2,2 l2,-2 M52,65 l2,2 l2,-2 M56,65 l2,2 l2,-2 M50,70 l2,2 l2,-2 M54,70 l2,2 l2,-2" android:strokeColor="#6B5A45" android:strokeWidth="1" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M48,77 v3 M50,77 v3 M58,77 v3 M60,77 v3" android:strokeColor="#C9A44A" android:strokeWidth="1.4" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+  </group>
+</vector>
