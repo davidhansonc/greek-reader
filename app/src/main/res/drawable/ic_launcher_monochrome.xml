@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Olive branch launcher icon (108x108 adaptive-icon viewport) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M33,80 Q48,50 78,30" android:strokeColor="#FF000000" android:strokeWidth="2.4" android:strokeLineCap="round" android:fillColor="#00000000"/>
+    <path android:pathData="M36.82,72.94 L39.87,75.53" android:strokeColor="#FF000000" android:strokeWidth="1.4" android:strokeLineCap="round"/>
+    <path android:pathData="M48.25,56.56 L50.84,59.61" android:strokeColor="#FF000000" android:strokeWidth="1.4" android:strokeLineCap="round"/>
+    <path android:pathData="M36.82,72.94 Q40.69,62.83 34.26,54.12 Q30.38,64.23 36.82,72.94 Z" android:fillColor="#FF000000"/>
+    <path android:pathData="M42.19,64.53 Q53.34,66.75 61.31,58.65 Q50.16,56.43 42.19,64.53 Z" android:fillColor="#FF000000"/>
+    <path android:pathData="M48.25,56.56 Q53.91,46.71 48.78,36.57 Q43.12,46.42 48.25,56.56 Z" android:fillColor="#FF000000"/>
+    <path android:pathData="M54.97,49.05 Q65.1,52.89 73.79,46.44 Q63.67,42.59 54.97,49.05 Z" android:fillColor="#FF000000"/>
+    <path android:pathData="M61.86,42.44 Q68.1,34.93 64.88,25.71 Q58.65,33.22 61.86,42.44 Z" android:fillColor="#FF000000"/>
+    <path android:pathData="M68.78,36.66 Q75.79,40.85 82.78,36.64 Q75.78,32.45 68.78,36.66 Z" android:fillColor="#FF000000"/>
+    <path android:pathData="M76.75,30.83 Q84.49,30.72 87.57,23.62 Q79.83,23.73 76.75,30.83 Z" android:fillColor="#FF000000"/>
+    <group android:rotation="-20" android:pivotX="42.54" android:pivotY="77.79">
+        <path android:pathData="M38.94,77.79 A3.6,4.6 0 1,0 46.14,77.79 A3.6,4.6 0 1,0 38.94,77.79 Z" android:fillColor="#FF000000"/>
+    </group>
+    <group android:rotation="-20" android:pivotX="53.11" android:pivotY="62.27">
+        <path android:pathData="M49.51,62.27 A3.6,4.6 0 1,0 56.71,62.27 A3.6,4.6 0 1,0 49.51,62.27 Z" android:fillColor="#FF000000"/>
+    </group>
+</vector>
