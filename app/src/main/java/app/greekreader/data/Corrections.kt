@@ -96,8 +96,22 @@ data class Patched(val text: String, val spans: List<FixSpan>, val states: Map<S
 object Patcher {
     fun nfc(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFC)
 
-    fun occurrences(text: String, needle: String): List<Int> {
+    /** Line breaks (speaker changes) count as spaces when matching; same length, so offsets hold. */
+    fun flat(text: String): String = text.replace('\n', ' ')
+
+    /** If the replaced text spanned speaker breaks, put '\n' back at the same word gaps in the correction. */
+    fun keepBreaks(region: String, corrected: String): String {
+        if ('\n' !in region) return corrected
+        val gaps = region.indices.filter { region[it] == ' ' || region[it] == '\n' }
+        val spaces = corrected.indices.filter { corrected[it] == ' ' }
+        val out = corrected.toCharArray()
+        gaps.forEachIndexed { n, i -> if (region[i] == '\n' && n < spaces.size) out[spaces[n]] = '\n' }
+        return String(out)
+    }
+
+    fun occurrences(haystack: String, needle: String): List<Int> {
         if (needle.isEmpty()) return emptyList()
+        val text = flat(haystack)
         val out = mutableListOf<Int>()
         var from = 0
         while (true) {
@@ -117,7 +131,7 @@ object Patcher {
         for (c in corrections.sortedBy { it.createdAt }) {
             val at = occurrences(source, c.original).getOrNull(c.occurrence)
             if (at == null) {
-                states[c.id] = if (c.corrected.isNotEmpty() && c.corrected in source) PatchState.BUILT_IN
+                states[c.id] = if (c.corrected.isNotEmpty() && c.corrected in flat(source)) PatchState.BUILT_IN
                 else PatchState.STALE
                 continue
             }
@@ -136,7 +150,7 @@ object Patcher {
         for ((r, c) in located.sortedBy { it.first.first }) {
             sb.append(source, cursor, r.first)
             val start = sb.length
-            sb.append(c.corrected)
+            sb.append(keepBreaks(source.substring(r.first, r.last + 1), c.corrected))
             if (c.corrected.isNotEmpty()) spans += FixSpan(start until sb.length, c.id)
             cursor = r.last + 1
         }

@@ -141,10 +141,11 @@ def element_text(el: etree._Element) -> str:
         if not drop:
             # Block-level boundaries become a space. Plato's dialogues in Perseus mark
             # each change of speaker with an empty <milestone unit="para"/> and no
-            # whitespace, which otherwise runs the sentences together ("φράζε.ἀλλὰ").
-            breaks = tag in ("l", "p", "lb", "lg", "sp", "speaker") or (
-                tag == "milestone" and node.get("unit") == "para")
-            if breaks and parts:
+            # whitespace; those become a line break ("\n") so the app can start each
+            # speaker on a new, indented line.
+            if tag == "milestone" and node.get("unit") == "para":
+                parts.append(PARA_MARK)
+            elif tag in ("l", "p", "lb", "lg", "sp", "speaker") and parts:
                 parts.append(" ")
             if node.text:
                 parts.append(node.text)
@@ -173,11 +174,16 @@ def element_paragraphs(el: etree._Element) -> list[str] | None:
 
 
 _WS_RE = re.compile(r"\s+")
+PARA_MARK = "\ue000"          # private-use placeholder for a paragraph break while collecting text
+_PARA_RE = re.compile(r"\s*(?:\ue000\s*)+")
 
 
 def normalize(s: str) -> str:
+    """NFC, collapse whitespace to single spaces; paragraph marks become a single "\n"."""
     s = unicodedata.normalize("NFC", s)
-    return _WS_RE.sub(" ", s).strip()
+    s = _WS_RE.sub(" ", s)
+    s = _PARA_RE.sub("\n", s)
+    return s.strip()
 
 
 # ---------------------------------------------------------------- main API

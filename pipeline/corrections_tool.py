@@ -39,7 +39,26 @@ def citation(c: dict) -> str:
     return ".".join(x for x in (c.get("book_ref"), c.get("ref")) if x)
 
 
+def flat(text: str) -> str:
+    """Line breaks (speaker changes) count as spaces when matching; same length, so offsets hold."""
+    return text.replace("\n", " ")
+
+
+def keep_breaks(region: str, corrected: str) -> str:
+    """If the replaced text spanned speaker breaks, put "\n" back at the same word gaps in the correction."""
+    if "\n" not in region:
+        return corrected
+    gaps = [i for i, ch in enumerate(region) if ch in " \n"]
+    spaces = [i for i, ch in enumerate(corrected) if ch == " "]
+    out = list(corrected)
+    for n, i in enumerate(gaps):
+        if region[i] == "\n" and n < len(spaces):
+            out[spaces[n]] = "\n"
+    return "".join(out)
+
+
 def occurrences(text: str, needle: str) -> list[int]:
+    text = flat(text)
     out, i = [], text.find(needle) if needle else -1
     while i >= 0:
         out.append(i)
@@ -55,7 +74,7 @@ def apply_to_passage(text: str, cs: list[dict]) -> tuple[str, dict[str, str]]:
         hits = occurrences(text, c["original"])
         occ = c.get("occurrence", 0)
         if occ >= len(hits):
-            states[c["id"]] = "built_in" if c["corrected"] and c["corrected"] in text else "stale"
+            states[c["id"]] = "built_in" if c["corrected"] and c["corrected"] in flat(text) else "stale"
             continue
         start, end = hits[occ], hits[occ] + len(c["original"])
         if any(s < end and start < e for s, e, _ in located):
@@ -66,7 +85,7 @@ def apply_to_passage(text: str, cs: list[dict]) -> tuple[str, dict[str, str]]:
     out, cursor = [], 0
     for start, end, c in sorted(located, key=lambda t: t[0]):
         out.append(text[cursor:start])
-        out.append(c["corrected"])
+        out.append(keep_breaks(text[start:end], c["corrected"]))
         cursor = end
     out.append(text[cursor:])
     return "".join(out), states

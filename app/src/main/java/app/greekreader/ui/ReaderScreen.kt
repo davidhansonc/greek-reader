@@ -33,12 +33,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -143,9 +145,9 @@ fun ReaderScreen(
                     // Fixes are anchored in the library's own text, so look the selection up there.
                     val sel = Patcher.nfc(text)
                     val first = listState.firstVisibleItemIndex
-                    val hits = passages.indices.filter { sel in passages[it].text }
+                    val hits = passages.indices.filter { sel in Patcher.flat(passages[it].text) }
                     if (hits.isEmpty()) {
-                        fixMessage = if (shown.any { sel in it.passage.text }) {
+                        fixMessage = if (shown.any { sel in Patcher.flat(it.passage.text) }) {
                             "That selection includes text you've already corrected. Delete that correction " +
                                 "(Settings → Text corrections) and make one fix covering both."
                         } else {
@@ -249,7 +251,7 @@ fun ReaderScreen(
  */
 private fun contextAround(passages: List<Passage>, selection: String, visibleIndex: Int): String {
     val probe = selection.take(40)
-    val hit = passages.indexOfFirst { probe in it.text }
+    val hit = passages.indexOfFirst { probe in Patcher.flat(it.text) }
     val center = if (hit >= 0) hit else visibleIndex.coerceIn(0, (passages.size - 1).coerceAtLeast(0))
     val from = (center - 2).coerceAtLeast(0)
     val to = (center + 2).coerceAtMost(passages.size - 1)
@@ -274,6 +276,22 @@ private fun AnnotatedString.Builder.markFixes(
     fixed.forEach { f ->
         val link = LinkAnnotation.Clickable(tag = f.id, styles = style) { onTap(f.id) }
         addLink(link, base + f.range.first, base + f.range.last + 1)
+    }
+}
+
+/**
+ * Each "\n" in a passage is a change of speaker (see pipeline/parse_tei.py).
+ * Start each new speaker's line with a first-line indent.
+ */
+private fun AnnotatedString.Builder.indentSpeakers(text: String, base: Int) {
+    var nl = text.indexOf('\n')
+    while (nl >= 0) {
+        val next = text.indexOf('\n', nl + 1)
+        val end = if (next < 0) base + text.length else base + next
+        if (base + nl + 1 < end) {
+            addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = 1.5.em)), base + nl + 1, end)
+        }
+        nl = next
     }
 }
 
@@ -322,6 +340,7 @@ private fun ProseBlock(s: Shown, fontSize: Float, onFixTap: (String) -> Unit) {
         val base = length
         append(p.text)
         markFixes(s.fixed, base, style, onFixTap)
+        indentSpeakers(p.text, base)
     }
     Text(
         text,
