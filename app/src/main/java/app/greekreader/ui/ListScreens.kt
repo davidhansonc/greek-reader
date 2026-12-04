@@ -124,7 +124,13 @@ fun AuthorsScreen(
 }
 
 @Composable
-fun WorksScreen(library: Library, authorId: Long, onBack: () -> Unit, onWork: (Work) -> Unit) {
+fun WorksScreen(
+    library: Library,
+    authorId: Long,
+    onBack: () -> Unit,
+    onSearch: () -> Unit,
+    onWork: (Work) -> Unit,
+) {
     val author = rememberQuery(library, authorId) { library.author(authorId) }
     val works = rememberQuery(library, authorId) { library.works(authorId) }
 
@@ -132,6 +138,9 @@ fun WorksScreen(library: Library, authorId: Long, onBack: () -> Unit, onWork: (W
         title = author?.let { it.nameGrc ?: it.nameEng } ?: "",
         subtitle = author?.nameGrc?.let { author.nameEng },
         onBack = onBack,
+        actions = {
+            IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = "Search this author") }
+        },
     ) { padding ->
         if (works == null) return@ScreenScaffold Loading(padding)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
@@ -154,7 +163,13 @@ fun WorksScreen(library: Library, authorId: Long, onBack: () -> Unit, onWork: (W
 }
 
 @Composable
-fun BooksScreen(library: Library, workId: Long, onBack: () -> Unit, onBook: (Long) -> Unit) {
+fun BooksScreen(
+    library: Library,
+    workId: Long,
+    onBack: () -> Unit,
+    onBook: (Long) -> Unit,
+    onSearch: (Work) -> Unit,
+) {
     val work = rememberQuery(library, workId) { library.work(workId) }
     val books = rememberQuery(library, workId) { library.books(workId) }
 
@@ -162,6 +177,11 @@ fun BooksScreen(library: Library, workId: Long, onBack: () -> Unit, onBook: (Lon
         title = work?.displayTitle ?: "",
         subtitle = work?.titleEng?.takeIf { work.titleGrc != null },
         onBack = onBack,
+        actions = {
+            if (work != null) {
+                IconButton(onClick = { onSearch(work) }) { Icon(Icons.Filled.Search, contentDescription = "Search this work") }
+            }
+        },
     ) { padding ->
         if (books == null) return@ScreenScaffold Loading(padding)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {

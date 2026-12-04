@@ -23,7 +23,7 @@ data class AiRequest(
     val source: String,    // e.g. "Homer, Iliad, Book 1"
 )
 
-/** API key and model choice. Stored in app-private prefs that are excluded from backups. */
+/** API key, model choice and GitHub token. Stored in app-private prefs that are excluded from Android backups. */
 class AiSettings(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -37,9 +37,19 @@ class AiSettings(context: Context) {
 
     val hasKey: Boolean get() = apiKey.isNotBlank()
 
+    /** GitHub personal access token and the repo it is for; kept with the API key (see KeysBackup). */
+    var githubToken: String
+        get() = prefs.getString("gh_token", "") ?: ""
+        set(v) = prefs.edit().putString("gh_token", v.trim()).apply()
+
+    var githubRepo: String
+        get() = prefs.getString("gh_repo", DEFAULT_REPO) ?: DEFAULT_REPO
+        set(v) = prefs.edit().putString("gh_repo", v.trim().ifEmpty { DEFAULT_REPO }).apply()
+
     companion object {
         const val PREFS = "ai"   // keep in sync with res/xml backup rules
         const val DEFAULT_MODEL = "claude-sonnet-5-5"
+        const val DEFAULT_REPO = "davidhansonc/greek-reader"
         val MODELS = listOf(
             "claude-sonnet-5-5" to "Sonnet 5.5: good balance (default)",
             "claude-haiku-5-5" to "Haiku 5.5: fastest and cheapest",
