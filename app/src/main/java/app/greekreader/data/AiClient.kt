@@ -13,6 +13,7 @@ enum class AiAction(val label: String) {
     Translate("Translate"),
     Parse("Parse"),
     Define("Define"),
+    Explain("Explain"),
 }
 
 /** What the reader selected, plus enough of the text around it to read it in context. */
@@ -63,49 +64,53 @@ class AiException(message: String) : IOException(message)
 /** Minimal client for the Anthropic Messages API. */
 class AiClient(private val apiKey: String, private val model: String) {
 
-    suspend fun run(req: AiRequest): String = complete(SYSTEM, userPrompt(req), maxTokens = 1500)
+    suspend fun run(req: AiRequest): String =
+        complete(SYSTEM, userPrompt(req), maxTokens = if (req.action == AiAction.Explain) 2000 else 1500)
 
     /** Cheap request used by the Settings screen's "Test key" button. */
     suspend fun test(): String = complete("Reply with the single word: ok", "Test", maxTokens = 5)
 
-    private suspend fun complete(system: String, user: String, maxTokens: Int): String =
-        withContext(Dispatchers.IO) {
-            val body = JSONObject()
-                .put("model", model)
+    private suspend fun complete(system: String, user: String, maxTokens: Int): String {
+        val json = messages(
+            JSONObject()
                 .put("max_tokens", maxTokens)
                 .put("system", system)
-                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", user)))
-
-            val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
-            try {
-                conn.requestMethod = "POST"
-                conn.connectTimeout = 15_000
-                conn.readTimeout = 90_000
-                conn.doOutput = true
-                conn.setRequestProperty("x-api-key", apiKey)
-                conn.setRequestProperty("anthropic-version", API_VERSION)
-                conn.setRequestProperty("content-type", "application/json")
-                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-                if (code !in 200..299) throw AiException(errorMessage(code, text))
-
-                val json = JSONObject(text)
-                val content = json.optJSONArray("content") ?: JSONArray()
-                val out = buildString {
-                    for (i in 0 until content.length()) {
-                        val block = content.getJSONObject(i)
-                        if (block.optString("type") == "text") append(block.optString("text"))
-                    }
-                }.trim()
-                if (out.isEmpty()) throw AiException("The model returned no text (${json.optString("stop_reason")}).")
-                if (json.optString("stop_reason") == "max_tokens") "$out\n\n[Answer cut off: try a shorter selection.]" else out
-            } finally {
-                conn.disconnect()
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", user))),
+        )
+        val content = json.optJSONArray("content") ?: JSONArray()
+        val out = buildString {
+            for (i in 0 until content.length()) {
+                val block = content.getJSONObject(i)
+                if (block.optString("type") == "text") append(block.optString("text"))
             }
+        }.trim()
+        if (out.isEmpty()) throw AiException("The model returned no text (${json.optString("stop_reason")}).")
+        return if (json.optString("stop_reason") == "max_tokens") "$out\n\n[Answer cut off: try a shorter selection.]" else out
+    }
+
+    /** One Messages API call; [body] without "model" (this client's model is added). Returns the response JSON. */
+    suspend fun messages(body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        body.put("model", model)
+        val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 120_000
+            conn.doOutput = true
+            conn.setRequestProperty("x-api-key", apiKey)
+            conn.setRequestProperty("anthropic-version", API_VERSION)
+            conn.setRequestProperty("content-type", "application/json")
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw AiException(errorMessage(code, text))
+            JSONObject(text)
+        } finally {
+            conn.disconnect()
         }
+    }
 
     private fun errorMessage(code: Int, body: String): String {
         val apiMsg = runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrNull()
@@ -146,6 +151,12 @@ class AiClient(private val apiKey: String, private val model: String) {
             "For each distinct content word in the selection, give the lemma, a concise dictionary definition in the " +
                 "manner of LSJ or BDAG (main senses, briefly), and say which sense applies here. Skip the article and " +
                 "common particles unless they are the whole selection. One short paragraph per lemma."
+        AiAction.Explain ->
+            "Explain the selected Greek in its context for a careful reader of the original: what it says, and how " +
+                "the grammar and key words shape the meaning here (word order, tense and aspect, mood, case, particles, " +
+                "idiom). Bring in the literary, historical, rhetorical or philosophical background that clarifies it, " +
+                "and any allusion or quotation (Homer, the poets, earlier philosophers, Scripture) that it echoes. Point " +
+                "out a textual or interpretive question only if it matters. Two or three short paragraphs."
     }
 
     companion object {

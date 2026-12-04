@@ -110,9 +110,10 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("AI help (Translate, Parse, Define)", style = MaterialTheme.typography.titleMedium)
+            Text("AI help (Translate, Parse, Define, Explain, AI search)", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Select text in the reader to translate, parse or define it with Claude. " +
+                "Select text in the reader to translate, parse, define or explain it with Claude, or ask questions " +
+                    "about an author's works with AI search. " +
                     "This uses your own Anthropic API key and is billed to your account. " +
                     "Create a key in the Claude Console at platform.claude.com.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -176,7 +177,8 @@ fun SettingsScreen(
             HorizontalDivider()
             Text(
                 "When you use these actions, the selected text, the passage around it and the work's title are " +
-                    "sent to Anthropic. Nothing else from the app is sent.",
+                    "sent to Anthropic. AI search sends your question, the list of the author's works, and the passages " +
+                    "Claude searches for and reads. Nothing else from the app is sent.",
                 style = MaterialTheme.typography.bodySmall,
             )
 

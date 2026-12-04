@@ -74,6 +74,7 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
             val args = entry.arguments!!
             SearchScreen(
                 library = library,
+                ai = vm.ai,
                 authorId = args.getLong("authorId"),
                 workId = args.getLong("work").takeIf { it >= 0 },
                 bookId = args.getLong("book").takeIf { it >= 0 },
@@ -84,6 +85,7 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
                             "&q=${Uri.encode(q)}&whole=$whole",
                     )
                 },
+                onOpenPassage = { id, ref, para -> nav.navigate("reader/$id?ref=${Uri.encode(ref)}&para=$para") },
             )
         }
         composable(

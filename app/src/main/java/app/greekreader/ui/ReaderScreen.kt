@@ -209,7 +209,7 @@ fun ReaderScreen(
                 }
         }
 
-        // Selecting text offers Translate / Parse / Define (see SelectionToolbar.kt).
+        // Selecting text offers Translate / Parse / Define / Explain (see SelectionToolbar.kt).
         val source = listOfNotNull(
             ctx.authorName.takeIf { it.isNotEmpty() },
             ctx.work.titleEng ?: ctx.work.displayTitle,

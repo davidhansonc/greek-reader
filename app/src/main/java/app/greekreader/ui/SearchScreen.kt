@@ -52,7 +52,21 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.greekreader.data.AiClient
+import app.greekreader.data.AiSearch
+import app.greekreader.data.AiSettings
+import app.greekreader.data.AskAnswer
+import app.greekreader.data.AskPassage
 import app.greekreader.data.Author
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import kotlin.coroutines.cancellation.CancellationException
 import app.greekreader.data.Book
 import app.greekreader.data.GreekFold
 import app.greekreader.data.Library
@@ -78,6 +92,7 @@ sealed interface SearchRow {
  */
 class SearchViewModel(
     private val library: Library,
+    private val ai: AiSettings,
     val authorId: Long,
     initialWorkId: Long?,
     initialBookId: Long?,
@@ -101,6 +116,59 @@ class SearchViewModel(
     var resultQuery by mutableStateOf<GreekFold.Query?>(null); private set
 
     private var job: Job? = null
+
+    // ---- AI search ----
+    var askMode by mutableStateOf(false); private set
+    var asking by mutableStateOf(false); private set
+    var askQuestion by mutableStateOf(""); private set
+    var askLog by mutableStateOf<List<String>>(emptyList()); private set
+    var answer by mutableStateOf<AskAnswer?>(null); private set
+    var askError by mutableStateOf<String?>(null); private set
+    val model: String get() = ai.model
+    private var askJob: Job? = null
+
+    fun onAskMode(on: Boolean) {
+        askMode = on
+        if (on) { job?.cancel(); running = false } else run(0)
+    }
+
+    fun ask() {
+        val q = query.trim()
+        val a = author
+        if (q.isEmpty() || a == null || books.isEmpty()) return
+        askJob?.cancel()
+        answer = null; askLog = emptyList(); askQuestion = q
+        if (!ai.hasKey) {
+            askError = "AI search needs your Anthropic API key. Add it in Settings."
+            return
+        }
+        askError = null
+        asking = true
+        val scopeBooks = scopeBooks()
+        val label = workId?.let { wid ->
+            val w = works.firstOrNull { it.id == wid }?.displayTitle ?: return@let null
+            val b = bookId?.let { id -> books.firstOrNull { it.id == id }?.label }
+            if (b != null) "$b of the work $w" else "the work $w"
+        }
+        askJob = viewModelScope.launch {
+            try {
+                val s = AiSearch(library, AiClient(ai.apiKey, ai.model), a, works, books, scopeBooks, label) { line ->
+                    viewModelScope.launch(Dispatchers.Main) { askLog = askLog + line }
+                }
+                answer = s.ask(q)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                askError = e.message ?: e.toString()
+            } finally {
+                asking = false
+            }
+        }
+    }
+
+    private fun scopeBooks() = books.filter { b ->
+        (workId == null || b.workId == workId) && (bookId == null || b.id == bookId)
+    }
 
     init {
         viewModelScope.launch {
@@ -128,19 +196,18 @@ class SearchViewModel(
     /** Search after a pause in typing ([wait] ms); a newer search cancels this one. */
     fun run(wait: Long = 350) {
         job?.cancel()
+        if (askMode) { running = false; return }   // AI search runs only when asked
         val q = GreekFold.Query(query, wholeWords)
         if (!q.isUsable || books.isEmpty()) {
             running = false; result = null; rows = emptyList(); resultQuery = null
             return
         }
-        val scope = books.filter { b ->
-            (workId == null || b.workId == workId) && (bookId == null || b.id == bookId)
-        }
+        val scope = scopeBooks()
         job = viewModelScope.launch {
             delay(wait)
             running = true; progress = 0f
             val r = withContext(Dispatchers.IO) {
-                Searcher.search(library, scope, q) { p -> viewModelScope.launch(Dispatchers.Main) { progress = p } }
+                Searcher.search(library, scope, q, onProgress = { p -> viewModelScope.launch(Dispatchers.Main) { progress = p } })
             }
             result = r
             rows = group(r.hits)
@@ -176,14 +243,16 @@ class SearchViewModel(
 @Composable
 fun SearchScreen(
     library: Library,
+    ai: AiSettings,
     authorId: Long,
     workId: Long?,
     bookId: Long?,
     onBack: () -> Unit,
     onOpen: (hit: SearchHit, query: String, wholeWords: Boolean) -> Unit,
+    onOpenPassage: (bookId: Long, ref: String, para: Int) -> Unit,
 ) {
     val vm: SearchViewModel = viewModel(key = "search-$authorId") {
-        SearchViewModel(library, authorId, workId, bookId)
+        SearchViewModel(library, ai, authorId, workId, bookId)
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
@@ -199,26 +268,52 @@ fun SearchScreen(
             OutlinedTextField(
                 value = vm.query,
                 onValueChange = vm::onQuery,
-                singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = GreekFont, fontSize = 19.sp),
+                singleLine = !vm.askMode,
+                maxLines = if (vm.askMode) 4 else 1,
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
-                    if (vm.query.isNotEmpty()) {
-                        IconButton(onClick = { vm.onQuery("") }) {
-                            Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                    Row {
+                        if (vm.query.isNotEmpty()) {
+                            IconButton(onClick = { vm.onQuery("") }) {
+                                Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                            }
+                        }
+                        if (vm.askMode) {
+                            IconButton(onClick = { keyboard?.hide(); vm.ask() }, enabled = vm.query.isNotBlank() && !vm.asking) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Ask")
+                            }
                         }
                     }
                 },
-                placeholder = { Text("Αναζήτησις", fontFamily = GreekFont) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); vm.run(0) }),
+                placeholder = {
+                    if (vm.askMode) Text("Ask a question, or describe what to find")
+                    else Text("Αναζήτησις", fontFamily = GreekFont)
+                },
+                keyboardOptions = KeyboardOptions(
+                    imeAction = ImeAction.Search,
+                    autoCorrectEnabled = vm.askMode,
+                ),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); if (vm.askMode) vm.ask() else vm.run(0) }),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .focusRequester(focus),
             )
 
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(selected = !vm.askMode, onClick = { vm.onAskMode(false) }, label = { Text("Words") })
+                FilterChip(selected = vm.askMode, onClick = { vm.onAskMode(true) }, label = { Text("AI search") })
+            }
             ScopeRow(vm)
+
+            if (vm.askMode) {
+                AskPane(vm, Modifier.weight(1f), padding.calculateBottomPadding(), onOpenPassage)
+                return@Column
+            }
 
             Box(Modifier.fillMaxWidth().height(4.dp)) {
                 if (vm.running) LinearProgressIndicator(progress = { vm.progress }, modifier = Modifier.fillMaxWidth())
@@ -299,7 +394,7 @@ private fun ScopeRow(vm: SearchViewModel) {
                 onPick = vm::onBook,
             )
         }
-        FilterChip(
+        if (!vm.askMode) FilterChip(
             selected = vm.wholeWords,
             onClick = { vm.onWholeWords(!vm.wholeWords) },
             label = { Text("Whole words") },
@@ -389,6 +484,132 @@ private fun HitRow(hit: SearchHit, onClick: () -> Unit) {
         )
         HorizontalDivider()
     }
+}
+
+/** AI search: help, progress, then the answer and the passages it cites. */
+@Composable
+private fun AskPane(vm: SearchViewModel, modifier: Modifier, bottom: androidx.compose.ui.unit.Dp, onOpenPassage: (Long, String, Int) -> Unit) {
+    var showLog by remember { mutableStateOf(false) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val a = vm.answer
+    LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom + 24.dp)) {
+        if (a == null && !vm.asking && vm.askError == null) {
+            item {
+                Text(
+                    "Ask a question, or describe what to find: where the shield of Achilles is described, every " +
+                        "form of λύω in this book, how ἀνάμνησις is argued for. Claude searches and reads this " +
+                        "author's text in the app, within the works chosen above, and cites the passages. " +
+                        "Uses your Anthropic API key (Settings).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = muted,
+                )
+            }
+        }
+        if (vm.askQuestion.isNotEmpty() && (vm.asking || a != null || vm.askError != null)) {
+            item { Text(vm.askQuestion, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 8.dp)) }
+        }
+        if (vm.asking) {
+            items(vm.askLog) { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
+            item {
+                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text("Thinking…", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+        vm.askError?.let { err -> item { Text(err, color = MaterialTheme.colorScheme.error) } }
+        if (a != null) {
+            item {
+                SelectionContainer {
+                    Column {
+                        a.text.split(Regex("\\n\\s*\\n")).filter { it.isNotBlank() }.forEach { para ->
+                            Text(
+                                richText(para.trim()),
+                                fontFamily = GreekFont,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(bottom = 10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            if (a.passages.isNotEmpty()) {
+                item {
+                    Text(
+                        "Passages  ${a.passages.size}",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    )
+                }
+                items(a.passages) { p -> AskPassageRow(p) { onOpenPassage(p.bookId, p.ref, p.para) } }
+            }
+            if (a.missing.isNotEmpty()) {
+                item {
+                    Text(
+                        "Cited but not found in this library: " + a.missing.joinToString(", "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+            if (a.log.isNotEmpty()) {
+                item {
+                    TextButton(onClick = { showLog = !showLog }, contentPadding = PaddingValues(0.dp)) {
+                        Text(if (showLog) "Hide how it searched" else "How it searched")
+                    }
+                }
+                if (showLog) items(a.log) { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
+            }
+            item {
+                Text(
+                    "AI answer (${vm.model}): check the passages. Unconfirmed ones were not seen in a search or reading.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = muted,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AskPassageRow(p: AskPassage, onClick: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Text(
+            buildAnnotatedString {
+                append("${p.heading} ${p.ref}")
+                if (p.why.isNotBlank()) append(" · ${p.why}")
+                if (!p.confirmed) {
+                    pushStyle(SpanStyle(color = MaterialTheme.colorScheme.error)); append(" · unconfirmed"); pop()
+                }
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = muted,
+            fontFamily = GreekFont,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Text(p.text, fontFamily = GreekFont, fontSize = 17.sp, lineHeight = 24.sp, modifier = Modifier.padding(bottom = 10.dp))
+        HorizontalDivider()
+    }
+}
+
+/** **bold** and *italic*, as the AI writes them. */
+private fun richText(s: String): AnnotatedString = buildAnnotatedString {
+    val re = Regex("\\*\\*([^*]+)\\*\\*|\\*([^*]+)\\*")
+    var last = 0
+    for (m in re.findAll(s)) {
+        append(s.substring(last, m.range.first))
+        if (m.groupValues[1].isNotEmpty()) {
+            pushStyle(SpanStyle(fontWeight = FontWeight.Bold)); append(m.groupValues[1]); pop()
+        } else {
+            pushStyle(SpanStyle(fontStyle = FontStyle.Italic)); append(m.groupValues[2]); pop()
+        }
+        last = m.range.last + 1
+    }
+    append(s.substring(last))
 }
 
 /** The tint for search matches, in the results and in the reader. */

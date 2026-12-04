@@ -35,6 +35,7 @@ object Searcher {
         library: Library,
         books: List<Book>,
         query: GreekFold.Query,
+        maxHits: Int = MAX_HITS,
         onProgress: (Float) -> Unit = {},
     ): SearchResult {
         val hits = ArrayList<SearchHit>()
@@ -48,7 +49,7 @@ object Searcher {
                     passages++
                     val n = query.findIn(folded).size
                     matches += n
-                    if (hits.size < MAX_HITS) hits.add(hit(id, b, ref, para, text, query, n))
+                    if (hits.size < maxHits) hits.add(hit(id, b, ref, para, text, query, n))
                 }
                 true
             }
