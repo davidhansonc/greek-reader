@@ -50,6 +50,13 @@ import app.greekreader.data.Correction
 import app.greekreader.data.CorrectionStore
 import app.greekreader.data.FixSpan
 import app.greekreader.data.GreekFold
+import app.greekreader.data.Bookmark
+import app.greekreader.data.BookmarkStore
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.platform.LocalDensity
 import app.greekreader.data.Work
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -69,6 +76,7 @@ fun ReaderScreen(
     prefs: ReadingPrefs,
     ai: AiSettings,
     corrections: CorrectionStore,
+    bookmarks: BookmarkStore,
     bookId: Long,
     jumpRef: String? = null,          // open at this passage (from a search result)...
     jumpPara: Int = 0,
@@ -90,6 +98,9 @@ fun ReaderScreen(
         mutableStateOf(highlight?.let { GreekFold.Query(it, highlightWholeWords) }?.takeIf { it.isUsable })
     }
     val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    /** The passage on the reading line: what the bookmark button marks. */
+    var here by remember { mutableStateOf<Passage?>(null) }
 
     val title = ctx?.let {
         if (it.work.bookCount > 1) "${it.work.displayTitle} · ${it.book.label}" else it.work.displayTitle
@@ -99,7 +110,34 @@ fun ReaderScreen(
         title = title,
         subtitle = ctx?.authorName,
         onBack = onBack,
+        snackbarHost = { SnackbarHost(snack) },
         actions = {
+            val h = here
+            if (ctx != null && h != null) {
+                val mark = bookmarks.find(ctx.work.urn, ctx.book.ref, h.ref, h.para)
+                fun tell(msg: String, undo: () -> Unit) = scope.launch {
+                    snack.currentSnackbarData?.dismiss()
+                    if (snack.showSnackbar(msg, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) undo()
+                }
+                IconButton(onClick = {
+                    if (mark != null) {
+                        val i = bookmarks.remove(mark)
+                        tell("Removed ${mark.label}") { bookmarks.add(mark, i) }
+                    } else {
+                        val b = Bookmark(
+                            workUrn = ctx.work.urn, bookRef = ctx.book.ref, ref = h.ref, para = h.para,
+                            title = title, author = ctx.authorName, at = System.currentTimeMillis(),
+                        )
+                        bookmarks.add(b)
+                        tell("Bookmarked ${b.label}") { bookmarks.remove(b) }
+                    }
+                }) {
+                    Icon(
+                        bookmarkVector(mark != null),
+                        contentDescription = if (mark != null) "Remove bookmark" else "Bookmark this place",
+                    )
+                }
+            }
             if (marks != null) {
                 IconButton(onClick = { marks = null }) {
                     Icon(Icons.Filled.Close, contentDescription = "Clear search highlights")
@@ -142,13 +180,27 @@ fun ReaderScreen(
             jumpRef?.let { r ->
                 passages.indexOfFirst { it.ref == r && it.para == jumpPara }.takeIf { it >= 0 }
                     ?: passages.indexOfFirst { it.ref == r }.takeIf { it >= 0 }
-            }?.let { return@remember (it - if (verse) 2 else 0).coerceAtLeast(0) }
+            }?.let { return@remember (it - if (verse) 3 else 0).coerceAtLeast(0) }
             prefs.position(workUrn, bookRef)?.let { pos ->
                 passages.indexOfFirst { it.ref == pos.ref && it.para == pos.para }.takeIf { it >= 0 }
                     ?: passages.indexOfFirst { it.ref == pos.ref }.takeIf { it >= 0 }
             } ?: 0
         }
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
+        // The reading line, as in the Greek Bible app: verse, the 4th line from the top (a passage opened
+        // from a bookmark or search lands there); prose, the paragraph at the top.
+        val density = LocalDensity.current
+        LaunchedEffect(listState, passages, verse) {
+            snapshotFlow {
+                val lh = with(density) { (fontSize * if (verse) 1.45f else 1.5f).sp.toPx() }
+                val y = lh * if (verse) 3.5f else 0.5f
+                listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index < passages.size && it.offset + it.size > y }?.index
+                    ?: listState.firstVisibleItemIndex.coerceAtMost(passages.size - 1)
+            }
+                .distinctUntilChanged()
+                .collect { i -> here = passages.getOrNull(i) }
+        }
         LaunchedEffect(listState, passages) {
             snapshotFlow { listState.firstVisibleItemIndex }
                 .distinctUntilChanged()

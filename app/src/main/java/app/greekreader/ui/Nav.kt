@@ -2,6 +2,7 @@ package app.greekreader.ui
 
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -34,6 +35,8 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
                 prefs = vm.prefs,
                 onAuthor = { nav.navigate("works/$it") },
                 onContinue = { nav.navigate("reader/$it") },
+                bookmarks = vm.bookmarks,
+                onBookmark = { id, ref, para -> nav.navigate("reader/$id?ref=${Uri.encode(ref)}&para=$para") },
                 onAbout = { nav.navigate("about") },
                 onSettings = { nav.navigate("settings") },
             )
@@ -99,6 +102,7 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
                 prefs = vm.prefs,
                 ai = vm.ai,
                 corrections = vm.corrections,
+                bookmarks = vm.bookmarks,
                 bookId = args.getLong("bookId"),
                 jumpRef = args.getString("ref"),
                 jumpPara = args.getInt("para"),
@@ -118,9 +122,12 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
             )
         }
         composable("settings") {
+            // A token may have been added or restored: try the bookmarks sync now.
+            DisposableEffect(Unit) { onDispose { vm.bookmarks.syncSoon() } }
             SettingsScreen(
                 ai = vm.ai,
                 backup = vm.keysBackup,
+                bookmarkSyncError = vm.bookmarks.syncError,
                 correctionCount = vm.corrections.all.size,
                 onCorrections = { nav.navigate("corrections") },
                 onBack = { nav.popBackStack() },

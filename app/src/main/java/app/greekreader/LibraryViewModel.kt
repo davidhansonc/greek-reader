@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.greekreader.data.AiSettings
+import app.greekreader.data.BookmarkStore
 import app.greekreader.data.CorrectionStore
 import app.greekreader.data.KeysBackup
 import app.greekreader.data.Library
@@ -44,6 +45,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     val prefs = ReadingPrefs(app)
     val ai = AiSettings(app)
     val keysBackup = KeysBackup(app, ai)
+    val bookmarks = BookmarkStore(app, ai)
     val corrections = CorrectionStore(app)
 
     var state: LibraryState by mutableStateOf(LibraryState.Loading)

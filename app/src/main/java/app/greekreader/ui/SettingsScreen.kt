@@ -46,6 +46,7 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     ai: AiSettings,
     backup: KeysBackup,
+    bookmarkSyncError: String?,
     correctionCount: Int,
     onCorrections: () -> Unit,
     onBack: () -> Unit,
@@ -182,8 +183,9 @@ fun SettingsScreen(
             HorizontalDivider()
             Text("GitHub", style = MaterialTheme.typography.titleMedium)
             Text(
-                "A personal access token for your GitHub repo, kept here and in the backup file. " +
-                    "Nothing in the app uses it yet.",
+                "With a token, your bookmarks are also saved to bookmarks.json in this repo (each change is a " +
+                    "commit marked [skip ci], so no APK build), and a new install gets them back. Use a fine-grained " +
+                    "token for this one repo with Contents: read and write.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             OutlinedTextField(
@@ -214,6 +216,9 @@ fun SettingsScreen(
                 }
             }
             ghStatus?.let { Text(it) }
+            if (ghToken.isNotBlank() && bookmarkSyncError != null) {
+                Text("Bookmarks sync: $bookmarkSyncError", color = MaterialTheme.colorScheme.error)
+            }
 
             HorizontalDivider()
             Text("Backup file", style = MaterialTheme.typography.titleMedium)
