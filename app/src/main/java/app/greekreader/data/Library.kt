@@ -117,6 +117,39 @@ class Library private constructor(private val db: SQLiteDatabase) {
         arrayOf(bookId.toString()),
     ) { Passage(it.getLong(0), it.getString(1), it.getInt(2), it.getString(3)) }
 
+    /** Every book of an author, in table-of-contents order (works by sort key, then books). */
+    fun authorBooks(authorId: Long): List<Book> = query(
+        """SELECT b.id, b.work_id, b.ref, b.label, b.ord
+           FROM books b JOIN works w ON w.id = b.work_id
+           WHERE w.author_id = ? ORDER BY w.sort_key, b.ord""",
+        arrayOf(authorId.toString()),
+    ) { Book(it.getLong(0), it.getLong(1), it.getStringOrNull(2), it.getString(3), it.getInt(4), 0) }
+
+    /** Stream a book's passages without building a list (for search). Return false from [block] to stop. */
+    fun forEachPassage(bookId: Long, block: (id: Long, ref: String, para: Int, text: String) -> Boolean) {
+        db.rawQuery(
+            "SELECT id, ref, para, text FROM passages WHERE book_id = ? ORDER BY ord",
+            arrayOf(bookId.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                if (!block(c.getLong(0), c.getString(1), c.getInt(2), c.getString(3))) return
+            }
+        }
+    }
+
+    /** Passages of a book from the one cited [fromRef] (or the start), at most [limit]. */
+    fun passagesFrom(bookId: Long, fromRef: String?, limit: Int): List<Passage> {
+        val b = bookId.toString()
+        val start = fromRef?.let { r ->
+            query("SELECT ord FROM passages WHERE book_id = ? AND ref = ? ORDER BY ord LIMIT 1", arrayOf(b, r)) { it.getInt(0) }
+                .firstOrNull() ?: return emptyList()
+        } ?: Int.MIN_VALUE
+        return query(
+            "SELECT id, ref, para, text FROM passages WHERE book_id = ? AND ord >= ? ORDER BY ord LIMIT ?",
+            arrayOf(b, start.toString(), limit.toString()),
+        ) { Passage(it.getLong(0), it.getString(1), it.getInt(2), it.getString(3)) }
+    }
+
     /** Find a book by its stable identity (work URN + book ref). */
     fun findBook(workUrn: String, bookRef: String?): Long? {
         val sql = "SELECT b.id FROM books b JOIN works w ON w.id = b.work_id WHERE w.urn = ? AND " +

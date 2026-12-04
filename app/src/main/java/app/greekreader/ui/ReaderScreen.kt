@@ -49,6 +49,20 @@ import app.greekreader.data.AiSettings
 import app.greekreader.data.Correction
 import app.greekreader.data.CorrectionStore
 import app.greekreader.data.FixSpan
+import app.greekreader.data.GreekFold
+import app.greekreader.data.Bookmark
+import app.greekreader.data.BookmarkStore
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.platform.LocalDensity
+import app.greekreader.data.Work
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import app.greekreader.data.Library
 import app.greekreader.data.Passage
 import app.greekreader.data.Patcher
@@ -62,9 +76,15 @@ fun ReaderScreen(
     prefs: ReadingPrefs,
     ai: AiSettings,
     corrections: CorrectionStore,
+    bookmarks: BookmarkStore,
     bookId: Long,
+    jumpRef: String? = null,          // open at this passage (from a search result)...
+    jumpPara: Int = 0,
+    highlight: String? = null,        // ...and highlight this search in the book
+    highlightWholeWords: Boolean = false,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSearch: (work: Work, bookId: Long) -> Unit,
     onGoToBook: (Long) -> Unit,
 ) {
     val ctx = rememberQuery(library, bookId) { library.bookContext(bookId) }
@@ -74,7 +94,13 @@ fun ReaderScreen(
     var fixTarget by remember { mutableStateOf<FixTarget?>(null) }
     var fixMessage by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Correction?>(null) }
+    var marks by remember(highlight, highlightWholeWords) {
+        mutableStateOf(highlight?.let { GreekFold.Query(it, highlightWholeWords) }?.takeIf { it.isUsable })
+    }
     val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    /** The passage on the reading line: what the bookmark button marks. */
+    var here by remember { mutableStateOf<Passage?>(null) }
 
     val title = ctx?.let {
         if (it.work.bookCount > 1) "${it.work.displayTitle} · ${it.book.label}" else it.work.displayTitle
@@ -84,7 +110,44 @@ fun ReaderScreen(
         title = title,
         subtitle = ctx?.authorName,
         onBack = onBack,
+        snackbarHost = { SnackbarHost(snack) },
         actions = {
+            val h = here
+            if (ctx != null && h != null) {
+                val mark = bookmarks.find(ctx.work.urn, ctx.book.ref, h.ref, h.para)
+                fun tell(msg: String, undo: () -> Unit) = scope.launch {
+                    snack.currentSnackbarData?.dismiss()
+                    if (snack.showSnackbar(msg, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) undo()
+                }
+                IconButton(onClick = {
+                    if (mark != null) {
+                        val i = bookmarks.remove(mark)
+                        tell("Removed ${mark.label}") { bookmarks.add(mark, i) }
+                    } else {
+                        val b = Bookmark(
+                            workUrn = ctx.work.urn, bookRef = ctx.book.ref, ref = h.ref, para = h.para,
+                            title = title, author = ctx.authorName, at = System.currentTimeMillis(),
+                        )
+                        bookmarks.add(b)
+                        tell("Bookmarked ${b.label}") { bookmarks.remove(b) }
+                    }
+                }) {
+                    Icon(
+                        bookmarkVector(mark != null),
+                        contentDescription = if (mark != null) "Remove bookmark" else "Bookmark this place",
+                    )
+                }
+            }
+            if (marks != null) {
+                IconButton(onClick = { marks = null }) {
+                    Icon(Icons.Filled.Close, contentDescription = "Clear search highlights")
+                }
+            }
+            if (ctx != null) {
+                IconButton(onClick = { onSearch(ctx.work, bookId) }) {
+                    Icon(Icons.Filled.Search, contentDescription = "Search")
+                }
+            }
             TextButton(onClick = { fontSize = (fontSize - 2f).coerceAtLeast(12f); prefs.fontSize = fontSize }) {
                 Text("A−", fontSize = 14.sp)
             }
@@ -112,13 +175,32 @@ fun ReaderScreen(
         }
 
         // Restore the saved position by citation ref (row ids change between library versions).
+        // A search result opens at its passage instead.
         val startIndex = remember(passages) {
+            jumpRef?.let { r ->
+                passages.indexOfFirst { it.ref == r && it.para == jumpPara }.takeIf { it >= 0 }
+                    ?: passages.indexOfFirst { it.ref == r }.takeIf { it >= 0 }
+            }?.let { return@remember (it - if (verse) 3 else 0).coerceAtLeast(0) }
             prefs.position(workUrn, bookRef)?.let { pos ->
                 passages.indexOfFirst { it.ref == pos.ref && it.para == pos.para }.takeIf { it >= 0 }
                     ?: passages.indexOfFirst { it.ref == pos.ref }.takeIf { it >= 0 }
             } ?: 0
         }
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = startIndex)
+        // The reading line, as in the Greek Bible app: verse, the 4th line from the top (a passage opened
+        // from a bookmark or search lands there); prose, the paragraph at the top.
+        val density = LocalDensity.current
+        LaunchedEffect(listState, passages, verse) {
+            snapshotFlow {
+                val lh = with(density) { (fontSize * if (verse) 1.45f else 1.5f).sp.toPx() }
+                val y = lh * if (verse) 3.5f else 0.5f
+                listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index < passages.size && it.offset + it.size > y }?.index
+                    ?: listState.firstVisibleItemIndex.coerceAtMost(passages.size - 1)
+            }
+                .distinctUntilChanged()
+                .collect { i -> here = passages.getOrNull(i) }
+        }
         LaunchedEffect(listState, passages) {
             snapshotFlow { listState.firstVisibleItemIndex }
                 .distinctUntilChanged()
@@ -127,7 +209,7 @@ fun ReaderScreen(
                 }
         }
 
-        // Selecting text offers Translate / Parse / Define (see SelectionToolbar.kt).
+        // Selecting text offers Translate / Parse / Define / Explain (see SelectionToolbar.kt).
         val source = listOfNotNull(
             ctx.authorName.takeIf { it.isNotEmpty() },
             ctx.work.titleEng ?: ctx.work.displayTitle,
@@ -181,8 +263,9 @@ fun ReaderScreen(
             ) {
                 // Tapping tinted (corrected) text opens that fix for editing.
                 val onFixTap: (String) -> Unit = { id -> editing = fixes.firstOrNull { it.id == id } }
+                val q = marks
                 itemsIndexed(shown, key = { _, s -> s.passage.id }) { i, s ->
-                    if (verse) VerseLine(s, i == 0, fontSize, onFixTap) else ProseBlock(s, fontSize, onFixTap)
+                    if (verse) VerseLine(s, i == 0, fontSize, q, onFixTap) else ProseBlock(s, fontSize, q, onFixTap)
                 }
                 item {
                     BookFooter(
@@ -297,9 +380,14 @@ private fun AnnotatedString.Builder.indentSpeakers(text: String, base: Int) {
     }
 }
 
+/** Tint each search match in [text]; [base] = where the text starts in the builder. */
+private fun AnnotatedString.Builder.markSearch(text: String, base: Int, q: GreekFold.Query?, style: SpanStyle) {
+    q?.rangesIn(text)?.forEach { addStyle(style, base + it.first, base + it.last + 1) }
+}
+
 /** Poetry: one line per row, line numbers every fifth line in a left gutter. */
 @Composable
-private fun VerseLine(s: Shown, first: Boolean, fontSize: Float, onFixTap: (String) -> Unit) {
+private fun VerseLine(s: Shown, first: Boolean, fontSize: Float, q: GreekFold.Query?, onFixTap: (String) -> Unit) {
     val p = s.passage
     val number = p.ref.substringAfterLast('.')
     val showNumber = first || (number.toIntOrNull()?.let { it % 5 == 0 } ?: true)
@@ -314,9 +402,11 @@ private fun VerseLine(s: Shown, first: Boolean, fontSize: Float, onFixTap: (Stri
             }
         }
         val style = fixedStyle()
+        val hl = SpanStyle(background = searchHighlight())
         Text(
             buildAnnotatedString {
                 append(p.text)
+                markSearch(p.text, 0, q, hl)
                 markFixes(s.fixed, 0, style, onFixTap)
             },
             fontFamily = GreekFont,
@@ -328,10 +418,11 @@ private fun VerseLine(s: Shown, first: Boolean, fontSize: Float, onFixTap: (Stri
 
 /** Prose: each section is a paragraph, its ref shown inline. Split paragraphs repeat no ref. */
 @Composable
-private fun ProseBlock(s: Shown, fontSize: Float, onFixTap: (String) -> Unit) {
+private fun ProseBlock(s: Shown, fontSize: Float, q: GreekFold.Query?, onFixTap: (String) -> Unit) {
     val p = s.passage
     val refColor = MaterialTheme.colorScheme.primary
     val style = fixedStyle()
+    val hl = SpanStyle(background = searchHighlight())
     val text = buildAnnotatedString {
         if (p.para <= 1 && p.ref.isNotEmpty()) {
             withStyle(SpanStyle(fontSize = 0.65.em, fontWeight = FontWeight.Bold, color = refColor)) {
@@ -343,7 +434,9 @@ private fun ProseBlock(s: Shown, fontSize: Float, onFixTap: (String) -> Unit) {
         // The "\n"s become spaces here (same length, so fix offsets still line up);
         // indentSpeakers' paragraph styles do the line breaking. A literal "\n" at a
         // paragraph-style boundary would render as an extra blank line.
-        append(p.text.replace('\n', ' '))
+        val flat = p.text.replace('\n', ' ')
+        append(flat)
+        markSearch(flat, base, q, hl)
         markFixes(s.fixed, base, style, onFixTap)
         indentSpeakers(p.text, base)
     }
