@@ -49,6 +49,16 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     var update: UpdateState by mutableStateOf(UpdateState.Idle)
         private set
 
+    /** A passage another app asked for (greekreader://cite?w=...&r=...), opened by AppNav once the library is ready. */
+    data class Cite(val work: String, val ref: String)
+    var pendingCite: Cite? by mutableStateOf(null)
+
+    fun openLink(uri: android.net.Uri?) {
+        if (uri == null || uri.scheme != "greekreader" || uri.host != "cite") return
+        val w = uri.getQueryParameter("w")?.takeIf { Regex("""tlg\d{4}\.tlg\d{3}""").matches(it) } ?: return
+        pendingCite = Cite(w, uri.getQueryParameter("r").orEmpty())
+    }
+
     private var generation = 0
     private var job: Job? = null
 
