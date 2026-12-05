@@ -47,6 +47,9 @@ class Passage:
     text: str
     # Filled only for very long passages: the same text split at <p> boundaries.
     paras: list[str] | None = None
+    # Other reference systems marked inside the passage (Bekker 1094a / 1094a5, Stephanus 624a,
+    # Casaubon 207c, printed page numbers ...): what lexicon citations use for these authors.
+    alts: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -186,6 +189,42 @@ def normalize(s: str) -> str:
     return s.strip()
 
 
+# ---------------------------------------------------------------- other reference systems
+
+_ALT_N = re.compile(r"^\d+[a-z]?\d*$")
+
+
+def alt_refs(el: etree._Element, state: dict) -> list[str]:
+    """
+    Page / line markers inside a passage, in document order: <milestone unit="page" resp="Bekker" n="1094a"/>
+    and the Bekker <milestone unit="line" n="5"/> after it (-> "1094a5"), Stephanus sections ("624a"),
+    Casaubon pages ("207c"), "..._page" milestones (Camerarius), and <pb n="46"/> page breaks.
+    `state` carries the current page from one passage to the next, for line markers.
+    """
+    out = []
+    for node in el.iter("milestone", "pb"):
+        if any(a.tag in DROP_TAGS for a in node.iterancestors()):
+            continue
+        n = (node.get("n") or "").strip()
+        if not _ALT_N.match(n):
+            continue
+        unit = (node.get("unit") or "").lower()
+        resp = (node.get("resp") or "").lower()
+        if node.tag == "pb":
+            out.append(n)
+        elif unit == "page":
+            state["page"] = n
+            out.append(n)
+        elif unit == "line" and resp == "bekker":
+            if state.get("page"):
+                out.append(state["page"] + n)
+        elif unit == "section" and resp == "stephanus":
+            out.append(n)
+        elif unit == "casaubonpage" or unit.endswith("_page"):
+            out.append(n)
+    return out
+
+
 # ---------------------------------------------------------------- main API
 
 def parse_file(path: str | Path) -> ParsedText:
@@ -202,6 +241,8 @@ def parse_file(path: str | Path) -> ParsedText:
 
     out = ParsedText(path=path, urn=urn, levels=[p.name for p in patterns], lang=lang)
 
+    alt_state: dict = {}
+
     def recurse(level_idx: int, prefix: tuple[str, ...]):
         pat = patterns[level_idx]
         for n, el in _enumerate_level(root, pat, prefix):
@@ -210,7 +251,7 @@ def parse_file(path: str | Path) -> ParsedText:
                 text = element_text(el)
                 if text:
                     paras = element_paragraphs(el) if len(text) > LONG_PASSAGE else None
-                    out.passages.append(Passage(ref, text, paras))
+                    out.passages.append(Passage(ref, text, paras, alt_refs(el, alt_state)))
             else:
                 recurse(level_idx + 1, ref)
 
