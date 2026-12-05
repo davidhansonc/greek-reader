@@ -1,8 +1,15 @@
 package app.greekreader.ui
 
+import android.app.Activity
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -13,6 +20,8 @@ import app.greekreader.data.Library
 
 /** Reader route; ref/para/q/whole are set when opened from a search result. */
 private const val READER = "reader/{bookId}?ref={ref}&para={para}&q={q}&whole={whole}"
+/** Reader opened from another app's link (greekreader://cite): Back returns to that app. */
+private const val LINK = "link/{bookId}?ref={ref}&para={para}"
 /** Search within one author; work/book preselect the scope (-1 = none). */
 private const val SEARCH = "search/{authorId}?work={work}&book={book}"
 
@@ -27,6 +36,21 @@ private fun searchRoute(authorId: Long, workId: Long? = null, bookId: Long? = nu
 fun AppNav(library: Library, vm: LibraryViewModel) {
     val nav = rememberNavController()
     val idArg = { name: String -> listOf(navArgument(name) { type = NavType.LongType }) }
+    val context = LocalContext.current
+
+    // A citation from another app (the Greek Bible's lexicon): find the passage, start the reader there.
+    val cite = vm.pendingCite
+    LaunchedEffect(cite) {
+        val c = cite ?: return@LaunchedEffect
+        vm.pendingCite = null
+        val t = withContext(Dispatchers.IO) { library.resolveCitation(c.work, c.ref) }
+        if (t == null) {
+            Toast.makeText(context, "Not in the library: ${c.work} ${c.ref}", Toast.LENGTH_LONG).show()
+            return@LaunchedEffect
+        }
+        nav.navigate("link/${t.bookId}?ref=${Uri.encode(t.ref)}&para=${t.para}")
+        if (!t.exact) Toast.makeText(context, "Couldn't find ${c.ref}; opened at the start", Toast.LENGTH_LONG).show()
+    }
 
     NavHost(nav, startDestination = "authors") {
         composable("authors") {
@@ -120,6 +144,41 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
                     nav.navigate("reader/$id") {
                         popUpTo(READER) { inclusive = true }
                     }
+                },
+            )
+        }
+        // Opened from another app: Back leaves the passage and returns to that app.
+        composable(
+            LINK,
+            listOf(
+                navArgument("bookId") { type = NavType.LongType },
+                navArgument("ref") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("para") { type = NavType.IntType; defaultValue = 0 },
+            ),
+        ) { entry ->
+            val args = entry.arguments!!
+            val leave = {
+                nav.popBackStack()
+                (context as? Activity)?.moveTaskToBack(true)
+                Unit
+            }
+            BackHandler { leave() }
+            ReaderScreen(
+                library = library,
+                prefs = vm.prefs,
+                ai = vm.ai,
+                corrections = vm.corrections,
+                bookmarks = vm.bookmarks,
+                bookId = args.getLong("bookId"),
+                jumpRef = args.getString("ref"),
+                jumpPara = args.getInt("para"),
+                onBack = leave,
+                onOpenSettings = { nav.navigate("settings") },
+                onSearch = { work, bookId ->
+                    nav.navigate(searchRoute(work.authorId, work.id, bookId.takeIf { work.bookCount > 1 }))
+                },
+                onGoToBook = { id ->
+                    nav.navigate("link/$id") { popUpTo(LINK) { inclusive = true } }
                 },
             )
         }

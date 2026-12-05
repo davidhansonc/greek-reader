@@ -44,6 +44,16 @@ data class Passage(
     val text: String,
 )
 
+/** Where a citation like "Pl. Lg. 880e" lands: the book to open and the passage to start at. */
+data class CiteTarget(
+    val bookId: Long,
+    val workUrn: String,
+    val bookRef: String?,
+    val ref: String,
+    val para: Int,
+    val exact: Boolean,        // false: the passage wasn't found, so the book (or the work) opens at its start
+)
+
 /** A book plus what the reader screen needs around it. */
 data class BookContext(
     val book: Book,
@@ -156,6 +166,53 @@ class Library private constructor(private val db: SQLiteDatabase) {
             if (bookRef == null) "b.ref IS NULL" else "b.ref = ?"
         val args = if (bookRef == null) arrayOf(workUrn) else arrayOf(workUrn, bookRef)
         return query(sql, args) { it.getLong(0) }.firstOrNull()
+    }
+
+    /**
+     * Resolve a citation from another app (a lexicon's "Hdt. 4.25", "Pl. R. 409c", "Arist. Pol. 1315a3") to a
+     * passage. [work] is the TLG work id ("tlg0059.tlg034"); [ref] the reference as cited. Editions number their
+     * passages in their own way (Republic: book.page "4.409"; Politics: book.Bekker "5.1315a"; Thucydides:
+     * book.chapter.section), so the match is loose: the exact ref, then the passage that contains it (cited
+     * deeper than the edition goes), then the first passage under it (cited less deep), then a passage whose last
+     * part is the ref (Stephanus and Bekker pages, which run on across books). Line letters and line numbers
+     * after a page ("409c", "1315a3") are dropped in turn when nothing matches.
+     */
+    fun resolveCitation(work: String, ref: String): CiteTarget? {
+        val w = query(
+            "$WORK_SELECT WHERE w.urn LIKE ? ORDER BY w.source = 'perseus' DESC LIMIT 1",
+            arrayOf("urn:cts:greekLit:$work.%"), ::readWork,
+        ).firstOrNull() ?: return null
+        data class Row(val bookId: Long, val bookRef: String?, val ref: String, val para: Int) {
+            val full get() = if (bookRef == null) ref else "$bookRef.$ref"
+        }
+        val rows = query(
+            """SELECT b.id, b.ref, p.ref, p.para FROM passages p JOIN books b ON b.id = p.book_id
+               WHERE b.work_id = ? ORDER BY b.ord, p.ord""",
+            arrayOf(w.id.toString()),
+        ) { Row(it.getLong(0), it.getStringOrNull(1), it.getString(2), it.getInt(3)) }
+        if (rows.isEmpty()) return null
+        fun hit(r: Row, exact: Boolean = true) = CiteTarget(r.bookId, w.urn, r.bookRef, r.ref, r.para, exact)
+
+        val want = ref.trim().lowercase().trimEnd('.')
+        val variants = buildList {
+            add(want)
+            val head = want.substringBeforeLast('.', "")
+            val last = want.substringAfterLast('.')
+            Regex("""^(\d+)([a-e])(\d+)?$""").find(last)?.let { m ->
+                val pre = if (head.isEmpty()) "" else "$head."
+                if (m.groupValues[3].isNotEmpty()) add(pre + m.groupValues[1] + m.groupValues[2])
+                add(pre + m.groupValues[1])
+            }
+        }
+        for (v in variants) {
+            rows.firstOrNull { it.full.lowercase() == v }?.let { return hit(it) }
+            rows.filter { v.startsWith(it.full.lowercase() + ".") }.maxByOrNull { it.full.length }?.let { return hit(it) }
+            rows.firstOrNull { it.full.lowercase().startsWith("$v.") }?.let { return hit(it) }
+            if ('.' !in v) rows.firstOrNull { it.full.lowercase().substringAfterLast('.') == v }?.let { return hit(it) }
+        }
+        val first = want.substringBefore('.')
+        rows.firstOrNull { it.bookRef?.lowercase() == first }?.let { return hit(it, exact = false) }
+        return hit(rows.first(), exact = false)
     }
 
     private fun <T> query(sql: String, args: Array<String>? = null, map: (Cursor) -> T): List<T> =
