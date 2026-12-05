@@ -20,10 +20,16 @@ import app.greekreader.ui.SetupScreen
 class MainActivity : ComponentActivity() {
     private val vm: LibraryViewModel by viewModels()
 
+    /** The greekreader:// link already handled, kept across recreation so it isn't opened twice. */
+    private var handledLink: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) vm.openLink(intent?.data)
+        // A link can also arrive while Android restores the activity (savedInstanceState set),
+        // so compare with the link last handled instead of skipping every restore.
+        handledLink = savedInstanceState?.getString("handledLink")
+        takeLink(intent)
         setContent {
             GreekReaderTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -45,6 +51,19 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handledLink = null
+        takeLink(intent)
+    }
+
+    private fun takeLink(intent: Intent?) {
+        val link = intent?.data?.toString() ?: return
+        if (link == handledLink) return
+        handledLink = link
         vm.openLink(intent.data)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("handledLink", handledLink)
     }
 }

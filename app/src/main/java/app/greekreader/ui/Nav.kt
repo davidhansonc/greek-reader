@@ -42,8 +42,13 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
     val cite = vm.pendingCite
     LaunchedEffect(cite) {
         val c = cite ?: return@LaunchedEffect
-        vm.pendingCite = null
-        val t = withContext(Dispatchers.IO) { library.resolveCitation(c.work, c.ref) }
+        // Clear the link only after it is handled: clearing it first changes this effect's key,
+        // which cancels the effect during the lookup below, and nothing opened.
+        val t = try {
+            withContext(Dispatchers.IO) { library.resolveCitation(c.work, c.ref) }
+        } finally {
+            if (vm.pendingCite === c) vm.pendingCite = null
+        }
         if (t == null) {
             Toast.makeText(context, "Not in the library: ${c.work} ${c.ref}", Toast.LENGTH_LONG).show()
             return@LaunchedEffect
