@@ -65,6 +65,11 @@ CREATE TABLE passages (id INTEGER PRIMARY KEY, book_id INTEGER NOT NULL REFERENC
 CREATE INDEX works_author ON works(author_id, sort_key);
 CREATE INDEX books_work   ON books(work_id, ord);
 CREATE INDEX passages_book ON passages(book_id, ord);
+-- Other reference systems inside the passages (Bekker 1094a5, Stephanus 624a, Casaubon 207c, page
+-- numbers): lexicon citations use them for Aristotle, Athenaeus ... The app opens book_id at ref/para.
+CREATE TABLE altrefs  (work_id INTEGER NOT NULL REFERENCES works(id), ref TEXT NOT NULL,
+                       book_id INTEGER NOT NULL, passage_ref TEXT NOT NULL, para INTEGER NOT NULL DEFAULT 0,
+                       PRIMARY KEY (work_id, ref)) WITHOUT ROWID;
 """
 
 
@@ -162,6 +167,36 @@ def scan(only: set[str] | None, ov: dict):
     return authors, works
 
 
+def load_bekker_estimates() -> dict:
+    """bekker_estimates.tsv (estimate_bekker.py): work -> passage ref -> [Bekker refs]."""
+    out: dict = {}
+    f = HERE / "bekker_estimates.tsv"
+    if f.exists():
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if line.startswith("#") or not line.strip():
+                continue
+            work, ref, passage = line.split("\t")
+            out.setdefault(work, {}).setdefault(passage, []).append(ref)
+    return out
+
+
+_INLINE = re.compile(r"(?<![\d\[])(\d{1,3})(?:\s*\[\s*(\d{1,3})\s*\])?\s*[.,]\s")
+
+
+def add_inline_sections(passages, opt: dict) -> None:
+    """Section numbers printed in the text ("21 [90]. Δεῖ"): add "<cite book>.<number>" to each passage's alts."""
+    books = {str(k): str(v) for k, v in (opt.get("books") or {}).items()}
+    bracket_only = {str(b) for b in opt.get("bracket_only") or []}
+    for p in passages:
+        bk = p.ref[0]
+        if bk not in books:
+            continue
+        for m in _INLINE.finditer(p.text):
+            n = m.group(2) or (None if bk in bracket_only else m.group(1))
+            if n:
+                p.alts.append(f"{books[bk]}.{n}")
+
+
 def book_label(level: str, n: str) -> str:
     return f"{level.capitalize()} {n}"
 
@@ -171,6 +206,7 @@ def build(out: Path, only: set[str] | None, fts: bool) -> dict:
     fixes = CorrectionIndex.load(HERE / "corrections.json")
     t0 = time.time()
     authors, works = scan(only, ov)
+    bekker = load_bekker_estimates()
 
     if out.exists():
         out.unlink()
@@ -200,6 +236,43 @@ def build(out: Path, only: set[str] | None, fts: bool) -> dict:
                 stats["failed"].append(f"{ed.path.name}: {e}")
         if parsed is None:
             continue
+
+        # Some works are split over several files of one corpus (Diodorus: books 1-5, 11-17, 18-20):
+        # add the books the chosen file lacks from the others, cited the same way.
+        urn_of = {}
+        if len(parsed.levels) > 1:
+            have = {p.ref[0] for p in parsed.passages}
+            added = False
+            for other in eds:
+                if other is ed or other.source != ed.source:
+                    continue
+                try:
+                    more = parse_file(other.path)
+                except (ParseError, etree.XMLSyntaxError, OSError):
+                    continue
+                if len(more.levels) != len(parsed.levels):
+                    continue
+                new = [p for p in more.passages if p.ref[0] not in have]
+                for p in new:
+                    urn_of[id(p)] = other.urn
+                if new:
+                    have |= {p.ref[0] for p in new}
+                    parsed.passages += new
+                    added = True
+            if added:
+                order = {}
+                for p in parsed.passages:
+                    order.setdefault(p.ref[0], len(order))
+                num = lambda b: (0, int(b), "") if b.isdigit() else (1, order[b], b)
+                parsed.passages.sort(key=lambda p: num(p.ref[0]))   # stable: keeps order within a book
+                stats.setdefault("merged", []).append(ed.urn)
+
+        if w_ov.get("inline_sections"):
+            add_inline_sections(parsed.passages, w_ov["inline_sections"])
+        est = bekker.get(wurn.rsplit(":", 1)[-1])
+        if est and not any(re.match(r"\d+[ab]\d*$", a) for p in parsed.passages for a in p.alts):
+            for p in parsed.passages:
+                p.alts.extend(est.get(".".join(p.ref), ()))
 
         tlg = info["tlg"]
         if tlg not in author_ids:
@@ -233,6 +306,7 @@ def build(out: Path, only: set[str] | None, fts: bool) -> dict:
 
         book_ids: dict[str, int] = {}
         rows = []
+        alts: dict[str, tuple] = {}
         for p in parsed.passages:
             bref = None if single else p.ref[0]
             if bref not in book_ids:
@@ -243,11 +317,15 @@ def build(out: Path, only: set[str] | None, fts: bool) -> dict:
             pref = ".".join(p.ref if single else p.ref[1:])
             # Long passages are stored one paragraph per row (same ref, para = 1, 2, ...).
             chunks = p.paras if p.paras else [p.text]
+            for a in p.alts:
+                alts.setdefault(a, (work_id, a, book_ids[bref], pref, 1 if p.paras else 0))
             for k, chunk in enumerate(chunks):
                 para = k + 1 if p.paras else 0
-                chunk = fixes.apply(ed.urn, bref, pref, para, chunk)
+                chunk = fixes.apply(urn_of.get(id(p), ed.urn), bref, pref, para, chunk)
                 rows.append((book_ids[bref], pref, para, len(rows), chunk))
         db.executemany("INSERT INTO passages(book_id, ref, para, ord, text) VALUES (?,?,?,?,?)", rows)
+        db.executemany("INSERT INTO altrefs VALUES (?,?,?,?,?)", alts.values())
+        stats["altrefs"] = stats.get("altrefs", 0) + len(alts)
         stats["books"] += len(book_ids)
         stats["passages"] += len(rows)
 
@@ -289,7 +367,9 @@ def main(argv=None):
     failed = stats.pop("failed")
     stats.pop("work_urns")
     fx = stats.pop("corrections")
+    merged = stats.pop("merged", [])
     print(json.dumps(stats))
+    print(f"{len(merged)} work(s) merged from several files", file=sys.stderr)
     print(f"corrections: {fx['applied']} applied, {len(fx['built_in'])} already upstream, "
           f"{len(fx['stale'])} stale", file=sys.stderr)
     print(f"{len(failed)} edition(s) failed to parse; see {args.report.name}", file=sys.stderr)

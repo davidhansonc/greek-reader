@@ -24,7 +24,14 @@ authors:
 # Per-work fixes:
 #   title_eng / title_grc: replace the title
 #   edition: force a specific edition URN instead of the automatic choice
-works: {}
+#   inline_sections: section numbers printed in the text ("21 [90]. Δεῖ ...") but not marked up.
+#     Each becomes a reference (altrefs) "<cite book>.<number>", the number in [brackets] when there is
+#     one (another edition's numbering), else the plain one. books: edition book -> cited book.
+works:
+  # Soranus, Gynaecia (Ilberg): LSJ cites Rose's book.chapter, which Ilberg prints in brackets in
+  # books 2 and 4 (in books 1 and 3 his sections are Rose's chapters). Rose book 1 = Ilberg 1-2, 2 = 3-4.
+  urn:cts:greekLit:tlg0565.tlg001:
+    inline_sections: {books: {"1": "1", "2": "1", "3": "2", "4": "2"}, bracket_only: ["2", "4"]}
   # urn:cts:greekLit:tlg0012.tlg001:
   #   title_eng: "Iliad"
   #   edition: "urn:cts:greekLit:tlg0012.tlg001.perseus-grc2"

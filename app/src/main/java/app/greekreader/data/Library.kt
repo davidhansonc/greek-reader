@@ -169,13 +169,19 @@ class Library private constructor(private val db: SQLiteDatabase) {
     }
 
     /**
-     * Resolve a citation from another app (a lexicon's "Hdt. 4.25", "Pl. R. 409c", "Arist. Pol. 1315a3") to a
+     * Resolve a citation from another app (a lexicon's "Hdt. 4.25", "Pl. R. 409c", "Arist. EN 1104a3") to a
      * passage. [work] is the TLG work id ("tlg0059.tlg034"); [ref] the reference as cited. Editions number their
-     * passages in their own way (Republic: book.page "4.409"; Politics: book.Bekker "5.1315a"; Thucydides:
-     * book.chapter.section), so the match is loose: the exact ref, then the passage that contains it (cited
-     * deeper than the edition goes), then the first passage under it (cited less deep), then a passage whose last
-     * part is the ref (Stephanus and Bekker pages, which run on across books). Line letters and line numbers
-     * after a page ("409c", "1315a3") are dropped in turn when nothing matches.
+     * passages in their own way (Republic: book.page "4.409"; Thucydides: book.chapter.section), so the match is
+     * tried several ways:
+     *  - the edition's own refs: the exact ref, the passage that contains it (cited deeper than the edition
+     *    goes), the first passage under it (cited less deep);
+     *  - the same with a middle level skipped (Diogenes Laertius 1.81 = book 1, section 81; the edition has
+     *    book.life.section);
+     *  - another edition's book.section printed in the text (Soranus: Rose's in Ilberg's), exact, first;
+     *  - the page and line markers in the text (table altrefs): Bekker "1104a3" (nearest line marker at or
+     *    before it), Stephanus "774b", Casaubon "5.207c" (the book number dropped), printed pages "46.12"
+     *    (page 46). Tried first when the ref has a page letter (Stephanus, Bekker, Casaubon);
+     *  - a passage whose last part is the ref, then the book or the work's start (not exact).
      */
     fun resolveCitation(work: String, ref: String): CiteTarget? {
         val w = query(
@@ -183,7 +189,7 @@ class Library private constructor(private val db: SQLiteDatabase) {
             arrayOf("urn:cts:greekLit:$work.%"), ::readWork,
         ).firstOrNull() ?: return null
         data class Row(val bookId: Long, val bookRef: String?, val ref: String, val para: Int) {
-            val full get() = if (bookRef == null) ref else "$bookRef.$ref"
+            val full get() = (if (bookRef == null) ref else "$bookRef.$ref").lowercase()
         }
         val rows = query(
             """SELECT b.id, b.ref, p.ref, p.para FROM passages p JOIN books b ON b.id = p.book_id
@@ -198,18 +204,94 @@ class Library private constructor(private val db: SQLiteDatabase) {
             add(want)
             val head = want.substringBeforeLast('.', "")
             val last = want.substringAfterLast('.')
-            Regex("""^(\d+)([a-e])(\d+)?$""").find(last)?.let { m ->
+            Regex("""^(\d+)([a-f])(\d+)?$""").find(last)?.let { m ->
                 val pre = if (head.isEmpty()) "" else "$head."
                 if (m.groupValues[3].isNotEmpty()) add(pre + m.groupValues[1] + m.groupValues[2])
                 add(pre + m.groupValues[1])
             }
         }
-        for (v in variants) {
-            rows.firstOrNull { it.full.lowercase() == v }?.let { return hit(it) }
-            rows.filter { v.startsWith(it.full.lowercase() + ".") }.maxByOrNull { it.full.length }?.let { return hit(it) }
-            rows.firstOrNull { it.full.lowercase().startsWith("$v.") }?.let { return hit(it) }
-            if ('.' !in v) rows.firstOrNull { it.full.lowercase().substringAfterLast('.') == v }?.let { return hit(it) }
+
+        fun strict(): CiteTarget? {
+            for (v in variants) {
+                rows.firstOrNull { it.full == v }?.let { return hit(it) }
+                rows.filter { v.startsWith(it.full + ".") }.maxByOrNull { it.full.length }?.let { return hit(it) }
+                rows.firstOrNull { it.full.startsWith("$v.") }?.let { return hit(it) }
+            }
+            return null
         }
+
+        fun skipMiddle(): CiteTarget? {
+            val parts = want.split('.')
+            if (parts.size < 2) return null
+            return rows.firstOrNull { r ->
+                val f = r.full.split('.')
+                f.size > parts.size && f[0] == parts[0] && f.takeLast(parts.size - 1) == parts.drop(1)
+            }?.let { hit(it) }
+        }
+
+        data class Alt(val ref: String, val bookId: Long, val passageRef: String, val para: Int)
+        val alts by lazy {
+            try {
+                query("SELECT ref, book_id, passage_ref, para FROM altrefs WHERE work_id = ?", arrayOf(w.id.toString())) {
+                    Alt(it.getString(0).lowercase(), it.getLong(1), it.getString(2), it.getInt(3))
+                }
+            } catch (e: Exception) {
+                emptyList()                                  // a library built before altrefs existed
+            }
+        }
+        val bookRefs = rows.associate { it.bookId to it.bookRef }
+        fun target(a: Alt) = CiteTarget(a.bookId, w.urn, bookRefs[a.bookId], a.passageRef, a.para, true)
+
+        // Another edition's book.section printed in the text (Soranus: Rose's numbers in Ilberg): exact only.
+        fun inlineSection(): CiteTarget? =
+            if ('.' in want) alts.firstOrNull { it.ref == want }?.let { target(it) } else null
+
+        fun markers(): CiteTarget? {
+            if (alts.isEmpty()) return null
+            val byRef = alts.associateBy { it.ref }
+            val digits = { x: String -> x.isNotEmpty() && x.all(Char::isDigit) }
+            // Pages with letters (Casaubon 207c) are cited with the book in front ("5.207c"); plain printed
+            // pages are cited page.line ("46.12").
+            val lettered = alts.count { Regex("""^\d+[a-z]$""").matches(it.ref) } > alts.count { digits(it.ref) }
+            fun look(x: String): Alt? {
+                byRef[x]?.let { return it }
+                Regex("""^(.*[a-z])(\d+)$""").find(x)?.let { m ->       // Bekker 1104a3 -> line marker 1104a1
+                    val page = m.groupValues[1]
+                    val line = m.groupValues[2].toInt()
+                    alts.filter { it.ref.length > page.length && it.ref.startsWith(page) && digits(it.ref.substring(page.length)) }
+                        .filter { it.ref.substring(page.length).toInt() <= line }
+                        .maxByOrNull { it.ref.substring(page.length).toInt() }?.let { return it }
+                    byRef[page]?.let { return it }
+                }
+                if (digits(x)) alts.firstOrNull {                              // page "355" -> "355a"
+                    it.ref.length == x.length + 1 && it.ref.startsWith(x) && it.ref.last().isLetter()
+                }?.let { return it }
+                return null
+            }
+            val tries = buildList {
+                add(want)
+                if ('.' in want) {
+                    if (lettered) add(want.substringAfter('.'))
+                    else if (want.substringAfter('.').toIntOrNull()?.let { it <= 40 } == true) add(want.substringBefore('.'))
+                }
+            }
+            for (t in tries) look(t)?.let { return target(it) }
+            return null
+        }
+
+        fun lastPart(): CiteTarget? {
+            for (v in variants) {
+                if ('.' !in v) rows.firstOrNull { it.full.substringAfterLast('.') == v }?.let { return hit(it) }
+            }
+            return null
+        }
+
+        val pageLetter = Regex("""\d[a-f]""").containsMatchIn(want)
+        val steps: List<() -> CiteTarget?> =
+            if (pageLetter) listOf({ markers() }, { strict() }, { skipMiddle() }, { lastPart() })
+            else listOf({ inlineSection() }, { strict() }, { skipMiddle() }, { markers() }, { lastPart() })
+        for (step in steps) step()?.let { return it }
+
         val first = want.substringBefore('.')
         rows.firstOrNull { it.bookRef?.lowercase() == first }?.let { return hit(it, exact = false) }
         return hit(rows.first(), exact = false)
