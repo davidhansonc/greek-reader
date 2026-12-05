@@ -1,5 +1,6 @@
 package app.greekreader
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) vm.openLink(intent?.data)
         setContent {
             GreekReaderTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -37,5 +39,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    // singleTask: a link from another app while we're running comes here
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        vm.openLink(intent.data)
     }
 }
