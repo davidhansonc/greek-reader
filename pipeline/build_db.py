@@ -167,6 +167,36 @@ def scan(only: set[str] | None, ov: dict):
     return authors, works
 
 
+def load_bekker_estimates() -> dict:
+    """bekker_estimates.tsv (estimate_bekker.py): work -> passage ref -> [Bekker refs]."""
+    out: dict = {}
+    f = HERE / "bekker_estimates.tsv"
+    if f.exists():
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if line.startswith("#") or not line.strip():
+                continue
+            work, ref, passage = line.split("\t")
+            out.setdefault(work, {}).setdefault(passage, []).append(ref)
+    return out
+
+
+_INLINE = re.compile(r"(?<![\d\[])(\d{1,3})(?:\s*\[\s*(\d{1,3})\s*\])?\s*[.,]\s")
+
+
+def add_inline_sections(passages, opt: dict) -> None:
+    """Section numbers printed in the text ("21 [90]. Δεῖ"): add "<cite book>.<number>" to each passage's alts."""
+    books = {str(k): str(v) for k, v in (opt.get("books") or {}).items()}
+    bracket_only = {str(b) for b in opt.get("bracket_only") or []}
+    for p in passages:
+        bk = p.ref[0]
+        if bk not in books:
+            continue
+        for m in _INLINE.finditer(p.text):
+            n = m.group(2) or (None if bk in bracket_only else m.group(1))
+            if n:
+                p.alts.append(f"{books[bk]}.{n}")
+
+
 def book_label(level: str, n: str) -> str:
     return f"{level.capitalize()} {n}"
 
@@ -176,6 +206,7 @@ def build(out: Path, only: set[str] | None, fts: bool) -> dict:
     fixes = CorrectionIndex.load(HERE / "corrections.json")
     t0 = time.time()
     authors, works = scan(only, ov)
+    bekker = load_bekker_estimates()
 
     if out.exists():
         out.unlink()
@@ -235,6 +266,13 @@ def build(out: Path, only: set[str] | None, fts: bool) -> dict:
                 num = lambda b: (0, int(b), "") if b.isdigit() else (1, order[b], b)
                 parsed.passages.sort(key=lambda p: num(p.ref[0]))   # stable: keeps order within a book
                 stats.setdefault("merged", []).append(ed.urn)
+
+        if w_ov.get("inline_sections"):
+            add_inline_sections(parsed.passages, w_ov["inline_sections"])
+        est = bekker.get(wurn.rsplit(":", 1)[-1])
+        if est and not any(re.match(r"\d+[ab]\d*$", a) for p in parsed.passages for a in p.alts):
+            for p in parsed.passages:
+                p.alts.extend(est.get(".".join(p.ref), ()))
 
         tlg = info["tlg"]
         if tlg not in author_ids:

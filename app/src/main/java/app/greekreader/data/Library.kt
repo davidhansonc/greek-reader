@@ -177,6 +177,7 @@ class Library private constructor(private val db: SQLiteDatabase) {
      *    goes), the first passage under it (cited less deep);
      *  - the same with a middle level skipped (Diogenes Laertius 1.81 = book 1, section 81; the edition has
      *    book.life.section);
+     *  - another edition's book.section printed in the text (Soranus: Rose's in Ilberg's), exact, first;
      *  - the page and line markers in the text (table altrefs): Bekker "1104a3" (nearest line marker at or
      *    before it), Stephanus "774b", Casaubon "5.207c" (the book number dropped), printed pages "46.12"
      *    (page 46). Tried first when the ref has a page letter (Stephanus, Bekker, Casaubon);
@@ -228,15 +229,24 @@ class Library private constructor(private val db: SQLiteDatabase) {
             }?.let { hit(it) }
         }
 
-        fun markers(): CiteTarget? {
-            data class Alt(val ref: String, val bookId: Long, val passageRef: String, val para: Int)
-            val alts = try {
+        data class Alt(val ref: String, val bookId: Long, val passageRef: String, val para: Int)
+        val alts by lazy {
+            try {
                 query("SELECT ref, book_id, passage_ref, para FROM altrefs WHERE work_id = ?", arrayOf(w.id.toString())) {
                     Alt(it.getString(0).lowercase(), it.getLong(1), it.getString(2), it.getInt(3))
                 }
             } catch (e: Exception) {
                 emptyList()                                  // a library built before altrefs existed
             }
+        }
+        val bookRefs = rows.associate { it.bookId to it.bookRef }
+        fun target(a: Alt) = CiteTarget(a.bookId, w.urn, bookRefs[a.bookId], a.passageRef, a.para, true)
+
+        // Another edition's book.section printed in the text (Soranus: Rose's numbers in Ilberg): exact only.
+        fun inlineSection(): CiteTarget? =
+            if ('.' in want) alts.firstOrNull { it.ref == want }?.let { target(it) } else null
+
+        fun markers(): CiteTarget? {
             if (alts.isEmpty()) return null
             val byRef = alts.associateBy { it.ref }
             val digits = { x: String -> x.isNotEmpty() && x.all(Char::isDigit) }
@@ -265,8 +275,7 @@ class Library private constructor(private val db: SQLiteDatabase) {
                     else if (want.substringAfter('.').toIntOrNull()?.let { it <= 40 } == true) add(want.substringBefore('.'))
                 }
             }
-            val bookRefs = rows.associate { it.bookId to it.bookRef }
-            for (t in tries) look(t)?.let { return CiteTarget(it.bookId, w.urn, bookRefs[it.bookId], it.passageRef, it.para, true) }
+            for (t in tries) look(t)?.let { return target(it) }
             return null
         }
 
@@ -280,7 +289,7 @@ class Library private constructor(private val db: SQLiteDatabase) {
         val pageLetter = Regex("""\d[a-f]""").containsMatchIn(want)
         val steps: List<() -> CiteTarget?> =
             if (pageLetter) listOf({ markers() }, { strict() }, { skipMiddle() }, { lastPart() })
-            else listOf({ strict() }, { skipMiddle() }, { markers() }, { lastPart() })
+            else listOf({ inlineSection() }, { strict() }, { skipMiddle() }, { markers() }, { lastPart() })
         for (step in steps) step()?.let { return it }
 
         val first = want.substringBefore('.')
