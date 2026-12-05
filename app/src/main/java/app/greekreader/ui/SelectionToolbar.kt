@@ -13,7 +13,7 @@ import app.greekreader.data.AiAction
 
 /**
  * Replaces the standard text-selection menu in the reader with
- * Translate / Parse / Define / Fix / Copy / Select all.
+ * Translate / Parse / Define / Explain / Fix / Copy / Select all.
  *
  * Compose doesn't hand the selected text to a custom toolbar, so for the AI
  * and Fix actions we trigger Copy and read the text back from the clipboard.

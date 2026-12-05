@@ -22,6 +22,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.Normalizer
@@ -42,9 +48,11 @@ fun ScreenScaffold(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    snackbarHost: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
+        snackbarHost = snackbarHost,
         topBar = {
             TopAppBar(
                 title = {
@@ -83,6 +91,31 @@ private fun TitleBlock(title: String, subtitle: String?) {
 fun Loading(padding: PaddingValues) {
     Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
 }
+
+/** The Greek Bible app's bookmark shape; [filled] = this place is bookmarked. */
+fun bookmarkIcon(filled: Boolean): ImageVector =
+    ImageVector.Builder(
+        name = if (filled) "BookmarkOn" else "BookmarkOff",
+        defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+    ).apply {
+        path(
+            fill = if (filled) SolidColor(Color.Black) else null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.8f,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(6.5f, 3.5f)
+            horizontalLineToRelative(11f)
+            verticalLineToRelative(17f)
+            lineToRelative(-5.5f, -4f)
+            lineToRelative(-5.5f, 4f)
+            close()
+        }
+    }.build()
+
+private val bookmarkOn by lazy { bookmarkIcon(true) }
+private val bookmarkOff by lazy { bookmarkIcon(false) }
+fun bookmarkVector(filled: Boolean) = if (filled) bookmarkOn else bookmarkOff
 
 /** Lowercase and strip accents/breathings so "ομηρ" or "homer" both match "Ὅμηρος". */
 fun foldForSearch(s: String): String =
