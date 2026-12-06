@@ -8,7 +8,7 @@ paradigm tables).
 
 Sources:
   * Morpheus (Perseus; github.com/perseids-tools/morpheus, MPL 2.0), run over every distinct word form in the
-    library. Build it first (see .github/workflows/build-library.yml): needs gcc, make and flex. Forms it does
+    library. Build it first (see .github/workflows/build-library.yml): needs gcc, make, flex and libfl-dev. Forms it does
     not know in lower case are tried again capitalised (proper names).
   * lexicon/nt_lxx_parsings.tsv, from the Greek Bible app (MorphGNT, CC BY-SA 3.0; CATSS via CenterBLC LXX,
     CC BY-NC 4.0): for forms Morpheus does not know (mostly Koine).
