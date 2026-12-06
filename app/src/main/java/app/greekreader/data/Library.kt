@@ -297,6 +297,29 @@ class Library private constructor(private val db: SQLiteDatabase) {
         return hit(rows.first(), exact = false)
     }
 
+    /** Whether this greek.db has the lemma tables (pipeline/build_lemmas.py); older ones don't. */
+    val hasLemmas: Boolean by lazy {
+        query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lemma_forms'") { true }.isNotEmpty()
+    }
+
+    /**
+     * Dictionary headwords for one word form, most likely first (pipeline/build_lemmas.py ranks them).
+     * Looked up by its folded form (GreekFold), so ἀνδρὸς, ἀνδρός and ΑΝΔΡΟΣ give the same answer.
+     * Empty when the form is unknown or this greek.db has no lemma tables.
+     */
+    fun lemmas(word: String): List<String> {
+        if (!hasLemmas) return emptyList()
+        val form = GreekFold.fold(word).trim()
+        if (form.isEmpty() || ' ' in form) return emptyList()
+        val ids = query("SELECT ids FROM lemma_forms WHERE form = ?", arrayOf(form)) { it.getString(0) }
+            .firstOrNull()?.split(',')?.mapNotNull { it.toLongOrNull() } ?: return emptyList()
+        if (ids.isEmpty()) return emptyList()
+        val names = query(
+            "SELECT id, lemma FROM lemmas WHERE id IN (${ids.joinToString(",")})",
+        ) { it.getLong(0) to it.getString(1) }.toMap()
+        return ids.mapNotNull { names[it] }
+    }
+
     private fun <T> query(sql: String, args: Array<String>? = null, map: (Cursor) -> T): List<T> =
         db.rawQuery(sql, args).use { c ->
             buildList { while (c.moveToNext()) add(map(c)) }

@@ -20,5 +20,16 @@ and is shared under the same license.
 Each source XML file names the printed edition it was digitized from; the
 edition is stored per work in greek.db (works.edition_desc).
 
+## Lemmas (greek.db tables `lemmas`, `lemma_forms`)
+- CLTK Greek lemmata, https://github.com/cltk/grc_models_cltk (MIT license,
+  Classical Language Toolkit), derived from Perseus's Morpheus
+- MorphGNT SBLGNT, https://github.com/morphgnt/sblgnt (CC BY-SA 3.0)
+- Open Scriptures Septuagint Project lemmas (CC BY 4.0)
+
+## Lexicon
+- Dictionary entries are fetched at reading time from Logeion
+  (https://logeion.uchicago.edu, University of Chicago) and are not stored in the app.
+- lsj_works.json is derived from Perseus's LSJ, https://github.com/PerseusDL/lexica (CC BY-SA).
+
 The app's source code is not covered by this file. Add a LICENSE file at the
 repository root for the code.

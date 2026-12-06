@@ -5,7 +5,8 @@ name: Build library
 on:
   push:
     branches: [main]          # a branch must not publish the library the app downloads
-    paths: [pipeline/corrections.json, pipeline/parse_tei.py, pipeline/build_db.py, pipeline/overrides.yaml, pipeline/bekker_estimates.tsv]
+    paths: [pipeline/corrections.json, pipeline/parse_tei.py, pipeline/build_db.py, pipeline/overrides.yaml, pipeline/bekker_estimates.tsv,
+            pipeline/build_lemmas.py, pipeline/lexicon/nt_lxx_forms.tsv]
   schedule:
     - cron: "23 10 1 * *"     # monthly: the 1st at 10:23 UTC
   workflow_dispatch:
@@ -59,6 +60,10 @@ jobs:
       - name: Build database
         if: steps.fetch.outputs.changed == 'true'
         run: python pipeline/build_db.py --out dist/greek.db
+
+      - name: Add lemmas (for the reader's Lexicon)
+        if: steps.fetch.outputs.changed == 'true'
+        run: python pipeline/build_lemmas.py dist/greek.db
 
       - name: Compare with the previous build
         if: steps.fetch.outputs.changed == 'true'

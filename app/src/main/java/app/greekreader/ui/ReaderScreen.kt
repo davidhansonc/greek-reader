@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -86,6 +87,7 @@ fun ReaderScreen(
     onOpenSettings: () -> Unit,
     onSearch: (work: Work, bookId: Long) -> Unit,
     onGoToBook: (Long) -> Unit,
+    onCite: (work: String, ref: String) -> Unit,   // a passage cited in a Lexicon entry
 ) {
     val ctx = rememberQuery(library, bookId) { library.bookContext(bookId) }
     val passages = rememberQuery(library, bookId) { library.passages(bookId) }
@@ -94,6 +96,8 @@ fun ReaderScreen(
     var fixTarget by remember { mutableStateOf<FixTarget?>(null) }
     var fixMessage by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Correction?>(null) }
+    // Saved with the screen: back from a passage cited in an entry, the Lexicon opens again where it was.
+    var lex by rememberSaveable(stateSaver = LexState.Saver) { mutableStateOf<LexState?>(null) }
     var marks by remember(highlight, highlightWholeWords) {
         mutableStateOf(highlight?.let { GreekFold.Query(it, highlightWholeWords) }?.takeIf { it.isUsable })
     }
@@ -209,7 +213,7 @@ fun ReaderScreen(
                 }
         }
 
-        // Selecting text offers Translate / Parse / Define / Explain (see SelectionToolbar.kt).
+        // Selecting text offers Lexicon / Translate / Parse / Define / Explain / Fix (see SelectionToolbar.kt).
         val source = listOfNotNull(
             ctx.authorName.takeIf { it.isNotEmpty() },
             ctx.work.titleEng ?: ctx.work.displayTitle,
@@ -247,6 +251,7 @@ fun ReaderScreen(
                         )
                     }
                 },
+                onLexicon = { text -> lex = LexState(text) },
             )
         }
 
@@ -276,6 +281,17 @@ fun ReaderScreen(
                 }
             }
         } }
+
+        lex?.let { l ->
+            LexiconSheet(
+                state = l,
+                library = library,
+                prefs = prefs,
+                onChange = { lex = it },
+                onCite = onCite,
+                onDismiss = { lex = null },
+            )
+        }
 
         aiTarget?.let { target ->
             AiSheet(
