@@ -18,7 +18,10 @@ pipeline/      Python: TEI XML → greek.db (SQLite)
   check_report.py  CI guard: fail if the library shrank
   make_manifest.py write manifest.json for the app's updater
   build_lemmas.py  add the lemma tables to greek.db (word form -> headwords, for the Lexicon)
-  lexicon/         nt_lxx_forms.tsv (NT/LXX lemmas, from the Greek Bible app), make_lsj_works.py
+  build_parses.py  add the parsing tables (Morpheus run over every word form), for the Reference panel
+  build_english.py add the English -> Greek index (LSJ's English renderings), for the Reference panel
+  lexicon/         nt_lxx_forms.tsv (NT/LXX lemmas) and nt_lxx_parsings.tsv (NT/LXX parsings), both from
+                   the Greek Bible app; make_lsj_works.py
 corpora/       the two corpora (git-ignored)
 app/           Android app (Kotlin, Jetpack Compose)
   src/main/java/app/greekreader/platform/Platform.kt   what the phone does its own way (menus, files, toasts)
@@ -83,6 +86,32 @@ Back returns to the reader with the entry still open.
 
 An older greek.db without the lemma tables still works: the selected word is looked up as it is.
 To add the tables to a database you already have: `python build_lemmas.py ../dist/greek.db`.
+
+## Reference panel
+
+The book icon on the reading screen (where search used to be; search is on the author and work pages) opens the
+**Reference** panel, as in the Greek Bible app. "Lexicon" in the selection menu opens it too.
+
+* Tap any word in the text while the panel is open, or type a word in its box.
+* **Parsing** tab: every analysis of the form (headword, parsing, dialect), then every form of the headword found
+  in the library as paradigm tables, the looked-up form highlighted; tap a form to look it up. From greek.db's
+  `parse_*` tables, made by `build_parses.py`: [Morpheus](https://github.com/perseids-tools/morpheus) (Perseus,
+  MPL 2.0) run over every word form in the library (forms it does not know fall back to the Greek Bible app's
+  NT/LXX parsings). Parsing is by form, not context. About 98% of the library's words are parsed.
+* The Logeion tabs as before.
+* Type an **English** word to list the Greek words LSJ renders with it (`eng_*` tables, made by
+  `build_english.py` from the [Perseus LSJ](https://github.com/PerseusDL/lexica), CC BY-SA 4.0).
+* On the phone the panel leaves the text usable; drag its handle to resize it (far down closes). Back closes it.
+
+To build these locally, Morpheus needs gcc, make and flex:
+
+```bash
+git clone https://github.com/perseids-tools/morpheus corpora/morpheus
+(cd corpora/morpheus/src && make clean && CFLAGS='-std=gnu89 -fcommon' make && make install)
+python pipeline/build_parses.py dist/greek.db --morpheus corpora/morpheus        # ~15 min on 2 cores
+git clone --depth 1 https://github.com/PerseusDL/lexica corpora/lexica
+python pipeline/build_english.py dist/greek.db --lsj corpora/lexica/CTS_XML_TEI/perseus/pdllex/grc/lsj
+```
 
 ## Fixing errors in the texts
 

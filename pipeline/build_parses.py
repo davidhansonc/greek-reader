@@ -198,16 +198,21 @@ def main():
     t0 = time.time()
     db = sqlite3.connect(a.db)
 
-    forms = collections.Counter()
+    forms, caps = collections.Counter(), collections.Counter()
     for (text,) in db.execute("SELECT text FROM passages"):
         for w in WORD.findall(text):
             k = key(w)
-            if k and k != "’": forms[k] += 1
+            if k and k != "’":
+                forms[k] += 1
+                if w[0].isupper(): caps[k] += 1
     print(f"{len(forms)} forms, {sum(forms.values())} words ({time.time() - t0:.0f}s)", flush=True)
 
     beta = {f: to_beta(f) for f in forms}
     raw = run_morpheus(sorted({b for b in beta.values() if b}), a.morpheus, a.jobs)
-    miss = [f for f, b in beta.items() if b and b not in raw]
+    # capitalised: forms Morpheus does not know in lower case, and forms mostly written with a capital (names:
+    # Σωκράτης must not be only a "σωκρατέω")
+    named = {f for f in forms if caps[f] * 2 >= forms[f]}
+    miss = [f for f, b in beta.items() if b and (b not in raw or f in named)]
     capb = {f: to_beta(f, cap=True) for f in miss}
     raw_cap = run_morpheus(sorted({b for b in capb.values() if b}), a.morpheus, a.jobs)
     print(f"Morpheus: {len(raw)} forms, {sum(1 for b in capb.values() if b in raw_cap)} more capitalised "
@@ -215,7 +220,8 @@ def main():
 
     found: dict[str, list[tuple[str, str, str]]] = {}
     for f, b in beta.items():
-        rs = raw.get(b) or raw_cap.get(capb.get(f))
+        rc = raw_cap.get(capb.get(f)) or []
+        rs = (rc + raw.get(b, [])) if f in named else (raw.get(b) or rc)
         if not rs: continue
         seen, lst = set(), []
         for r in rs:
