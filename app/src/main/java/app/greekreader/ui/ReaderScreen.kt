@@ -1,5 +1,9 @@
 package app.greekreader.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextLayoutResult
+import app.greekreader.data.Parsing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,7 +61,6 @@ import androidx.compose.ui.platform.LocalDensity
 import app.greekreader.data.Work
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import app.greekreader.data.Library
@@ -145,8 +148,10 @@ fun ReaderScreen(
                 }
             }
             if (ctx != null) {
-                IconButton(onClick = { onSearch(ctx.work, bookId) }) {
-                    Icon(Icons.Filled.Search, contentDescription = "Search")
+                // The Reference panel (parsing, dictionaries, English -> Greek), as in the Greek Bible app.
+                // Search is on the author and work pages.
+                IconButton(onClick = { lex = if (lex == null) LexState("") else null }) {
+                    Icon(bookVector, contentDescription = "Reference: parsing and dictionaries")
                 }
             }
             TextButton(onClick = { fontSize = (fontSize - 2f).coerceAtLeast(12f); prefs.fontSize = fontSize }) {
@@ -260,8 +265,10 @@ fun ReaderScreen(
                 // Tapping tinted (corrected) text opens that fix for editing.
                 val onFixTap: (String) -> Unit = { id -> editing = fixes.firstOrNull { it.id == id } }
                 val q = marks
+                // While the Reference panel is open, tapping a word looks it up.
+                val onWord: ((String) -> Unit)? = if (lex != null) { w -> lex = LexState(w, dict = lex?.dict) } else null
                 itemsIndexed(shown, key = { _, s -> s.passage.id }) { i, s ->
-                    if (verse) VerseLine(s, i == 0, fontSize, q, onFixTap) else ProseBlock(s, fontSize, q, onFixTap)
+                    if (verse) VerseLine(s, i == 0, fontSize, q, onFixTap, onWord) else ProseBlock(s, fontSize, q, onFixTap, onWord)
                 }
                 item {
                     BookFooter(
@@ -395,7 +402,8 @@ private fun AnnotatedString.Builder.markSearch(text: String, base: Int, q: Greek
 
 /** Poetry: one line per row, line numbers every fifth line in a left gutter. */
 @Composable
-private fun VerseLine(s: Shown, first: Boolean, fontSize: Float, q: GreekFold.Query?, onFixTap: (String) -> Unit) {
+private fun VerseLine(s: Shown, first: Boolean, fontSize: Float, q: GreekFold.Query?, onFixTap: (String) -> Unit,
+                      onWord: ((String) -> Unit)? = null) {
     val p = s.passage
     val number = p.ref.substringAfterLast('.')
     val showNumber = first || (number.toIntOrNull()?.let { it % 5 == 0 } ?: true)
@@ -411,6 +419,7 @@ private fun VerseLine(s: Shown, first: Boolean, fontSize: Float, q: GreekFold.Qu
         }
         val style = fixedStyle()
         val hl = SpanStyle(background = searchHighlight())
+        val layout = remember { arrayOfNulls<TextLayoutResult>(1) }
         Text(
             buildAnnotatedString {
                 append(p.text)
@@ -420,13 +429,16 @@ private fun VerseLine(s: Shown, first: Boolean, fontSize: Float, q: GreekFold.Qu
             fontFamily = GreekFont,
             fontSize = fontSize.sp,
             lineHeight = (fontSize * 1.45f).sp,
+            onTextLayout = { layout[0] = it },
+            modifier = Modifier.wordTaps(onWord, layout),
         )
     }
 }
 
 /** Prose: each section is a paragraph, its ref shown inline. Split paragraphs repeat no ref. */
 @Composable
-private fun ProseBlock(s: Shown, fontSize: Float, q: GreekFold.Query?, onFixTap: (String) -> Unit) {
+private fun ProseBlock(s: Shown, fontSize: Float, q: GreekFold.Query?, onFixTap: (String) -> Unit,
+                       onWord: ((String) -> Unit)? = null) {
     val p = s.passage
     val refColor = MaterialTheme.colorScheme.primary
     val style = fixedStyle()
@@ -448,14 +460,36 @@ private fun ProseBlock(s: Shown, fontSize: Float, q: GreekFold.Query?, onFixTap:
         markFixes(s.fixed, base, style, onFixTap)
         indentSpeakers(p.text, base, fontSize)
     }
+    val layout = remember { arrayOfNulls<TextLayoutResult>(1) }
     Text(
         text,
         fontFamily = GreekFont,
         fontSize = fontSize.sp,
         lineHeight = (fontSize * 1.5f).sp,
         textAlign = TextAlign.Start,
-        modifier = Modifier.padding(bottom = (fontSize * 0.5f).dp),
+        onTextLayout = { layout[0] = it },
+        modifier = Modifier.padding(bottom = (fontSize * 0.5f).dp).wordTaps(onWord, layout),
     )
+}
+
+/** With [onWord], a tap on a word of this text reports the word (the Reference panel is open). */
+private fun Modifier.wordTaps(onWord: ((String) -> Unit)?, layout: Array<TextLayoutResult?>): Modifier =
+    if (onWord == null) this else pointerInput(onWord) {
+        detectTapGestures { pos ->
+            val l = layout[0] ?: return@detectTapGestures
+            wordAt(l.layoutInput.text.text, l.getOffsetForPosition(pos))?.let(onWord)
+        }
+    }
+
+/** The Greek word around offset [i] of [t], or null. */
+private fun wordAt(t: String, i0: Int): String? {
+    fun isW(c: Char) = Character.isLetter(c) || Character.getType(c) == Character.NON_SPACING_MARK.toInt() || c in "\u1fbd\u1fbf\u2019'"
+    var i = i0.coerceIn(0, t.length)
+    if (i >= t.length || !isW(t[i])) { if (i > 0 && isW(t[i - 1])) i-- else return null }
+    var a = i; var b = i + 1
+    while (a > 0 && isW(t[a - 1])) a--
+    while (b < t.length && isW(t[b])) b++
+    return t.substring(a, b).takeIf { Parsing.isGreek(it) }
 }
 
 @Composable

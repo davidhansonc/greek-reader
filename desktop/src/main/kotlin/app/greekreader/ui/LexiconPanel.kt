@@ -91,13 +91,14 @@ fun LexiconSheet(
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "LEXICON",
+                        "REFERENCE",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close the Lexicon") }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close the Reference panel") }
                 }
+                ReferenceInput(state, onChange)
                 val heads = state.heads
                 if (heads != null && heads.size > 1) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -109,52 +110,19 @@ fun LexiconSheet(
                             )
                         }
                     }
-                } else if (word != null) {
-                    Text(word, fontFamily = GreekFont, style = MaterialTheme.typography.titleLarge)
                 }
 
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    when (lookup) {
-                        Lookup.Busy -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                        is Lookup.Failed -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(lookup.message, color = MaterialTheme.colorScheme.error)
-                            OutlinedButton(onClick = l.retry) { Text("Try again") }
-                        }
-                        is Lookup.NotFound -> Text(
-                            if (lookup.word.isEmpty()) "Select a Greek word to look it up."
-                            else "Logeion has no entry for ${lookup.word}. Try Open in Logeion, which also parses forms.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        is Lookup.Found -> Column {
-                            val wanted = state.dict ?: prefs.lexDict
-                            val cur = lookup.dicts.firstOrNull { it.dict == wanted } ?: lookup.dicts.first()
-                            val index = lookup.dicts.indexOf(cur)
-                            ScrollableTabRow(
-                                selectedTabIndex = index,
-                                edgePadding = 0.dp,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ) {
-                                lookup.dicts.forEachIndexed { i, d ->
-                                    Tab(
-                                        selected = i == index,
-                                        onClick = {
-                                            prefs.lexDict = d.dict
-                                            onChange(state.copy(dict = d.dict, y = 0))
-                                        },
-                                        text = { Text(d.dict.removeSuffix(" 2024")) },
-                                    )
-                                }
-                            }
-                            EntryView(
-                                entries = cur,
-                                y = state.y,
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                onCite = { wk, r, y -> onChange(state.copy(dict = cur.dict, y = y)); onCite(wk, r) },
-                            )
-                        }
-                    }
+                ReferenceBody(
+                    state = state, lookup = lookup, retry = l.retry, library = library, prefs = prefs, onChange = onChange,
+                    modifier = Modifier.fillMaxWidth().weight(1f), tabColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) { entries, mod ->
+                    EntryView(
+                        entries = entries,
+                        y = state.y,
+                        modifier = mod,
+                        onCite = { wk, r, y -> onChange(state.copy(dict = entries.dict, y = y)); onCite(wk, r) },
+                    )
                 }
-
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

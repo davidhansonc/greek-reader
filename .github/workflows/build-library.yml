@@ -6,7 +6,8 @@ on:
   push:
     branches: [main]          # a branch must not publish the library the app downloads
     paths: [pipeline/corrections.json, pipeline/parse_tei.py, pipeline/build_db.py, pipeline/overrides.yaml, pipeline/bekker_estimates.tsv,
-            pipeline/build_lemmas.py, pipeline/lexicon/nt_lxx_forms.tsv]
+            pipeline/build_lemmas.py, pipeline/lexicon/nt_lxx_forms.tsv,
+            pipeline/build_parses.py, pipeline/build_english.py, pipeline/lexicon/nt_lxx_parsings.tsv]
   schedule:
     - cron: "23 10 1 * *"     # monthly: the 1st at 10:23 UTC
   workflow_dispatch:
@@ -64,6 +65,26 @@ jobs:
       - name: Add lemmas (for the reader's Lexicon)
         if: steps.fetch.outputs.changed == 'true'
         run: python pipeline/build_lemmas.py dist/greek.db
+
+      - name: Build Morpheus (Perseus's Greek parser, for the Reference panel's parsing)
+        if: steps.fetch.outputs.changed == 'true'
+        run: |
+          sudo apt-get install -y -q flex
+          git clone https://github.com/perseids-tools/morpheus corpora/morpheus
+          git -C corpora/morpheus checkout ab6898ffed335fc6169fa02c9940657a9b5a78e0
+          cd corpora/morpheus/src && make clean && CFLAGS='-std=gnu89 -fcommon' make && make install
+
+      - name: Add parsing (Morpheus, every word form in the library)
+        if: steps.fetch.outputs.changed == 'true'
+        run: python pipeline/build_parses.py dist/greek.db --morpheus corpora/morpheus
+
+      - name: Add English -> Greek (from LSJ's English renderings)
+        if: steps.fetch.outputs.changed == 'true'
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/PerseusDL/lexica corpora/lexica
+          git -C corpora/lexica sparse-checkout set CTS_XML_TEI/perseus/pdllex/grc/lsj
+          git -C corpora/lexica checkout 1c34cdf756c63cf37db61bd366d733431dbd7aa0
+          python pipeline/build_english.py dist/greek.db --lsj corpora/lexica/CTS_XML_TEI/perseus/pdllex/grc/lsj
 
       - name: Compare with the previous build
         if: steps.fetch.outputs.changed == 'true'

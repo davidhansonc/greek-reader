@@ -19,6 +19,11 @@ class ReadingPrefs(context: Context) {
         get() = prefs.getString("lex_dict", null)
         set(v) = prefs.edit().putString("lex_dict", v).apply()
 
+    /** The Reference panel's height on the phone, as a share of the screen (dragged by its handle). */
+    var lexHeight: Float
+        get() = prefs.getString("lex_height", null)?.toFloatOrNull() ?: 0.6f
+        set(v) = prefs.edit().putString("lex_height", v.toString()).apply()
+
     data class Position(val ref: String, val para: Int)
     data class LastRead(val workUrn: String, val bookRef: String?, val label: String)
 
