@@ -5,6 +5,7 @@ plugins {
 }
 
 val manifestUrl: String = providers.gradleProperty("libraryManifestUrl").getOrElse("")
+val librarySchema: String = providers.gradleProperty("librarySchema").getOrElse("1")
 
 android {
     namespace = "app.greekreader"
@@ -18,7 +19,7 @@ android {
         versionName = "0.1.0"
         buildConfigField("String", "LIBRARY_MANIFEST_URL", "\"$manifestUrl\"")
         // Highest greek.db schema_version this build of the app can read.
-        buildConfigField("int", "SUPPORTED_SCHEMA", "1")
+        buildConfigField("int", "SUPPORTED_SCHEMA", librarySchema)
     }
 
     buildTypes {

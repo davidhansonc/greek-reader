@@ -1,0 +1,84 @@
+# Builds the Mac app (.dmg, Apple Silicon): the Android app's Kotlin code run with Compose for Desktop (desktop/).
+# Runs by hand (GitHub -> Actions -> "Mac app" -> Run workflow) and on changes to desktop/ itself. It doesn't run
+# on every push, because macOS runners use up GitHub's free minutes ten times faster than Linux ones; the
+# Android workflow compiles the Mac app on Linux on every push, so a change that breaks it shows up there.
+# The .dmg is attached to the finished run (Artifacts -> greek-reader-mac-<build number>). Unzip it, open the
+# .dmg and drag the app to Applications, replacing the old one (library, settings and bookmarks are kept, in
+# ~/Library/Application Support/Greek Reader).
+# The app is not signed with an Apple Developer ID, so the first time macOS refuses to open it:
+# System Settings -> Privacy & Security -> "Open Anyway"  (or in Terminal:  xattr -cr "/Applications/Greek Reader.app" )
+name: Mac app
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/mac.yml']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/mac.yml']
+jobs:
+  dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: App icon
+        run: |
+          pip install pillow
+          python3 desktop/make_icon.py
+          cd desktop/build/icon && mkdir icon.iconset
+          for s in 16 32 128 256 512; do
+            sips -z $s $s icon.png --out icon.iconset/icon_${s}x${s}.png > /dev/null
+            sips -z $((s*2)) $((s*2)) icon.png --out icon.iconset/icon_${s}x${s}@2x.png > /dev/null
+          done
+          iconutil -c icns icon.iconset -o icon.icns
+      - name: Build the app
+        run: |
+          chmod +x gradlew
+          ./gradlew :desktop:createDistributable -PdesktopVersion=1.0.${{ github.run_number }}
+      - name: Sign for this Mac only (ad hoc) and launch test
+        run: |
+          APP="$(find desktop/build/compose/binaries -maxdepth 3 -name '*.app' -type d | head -1)"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          codesign --force --deep --sign - "$APP"             # Apple Silicon won't run an app with no signature at all
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' "$APP/Contents/Info.plist"
+          EXE="$APP/Contents/MacOS/Greek Reader"
+          GR_SMOKE=1 "$EXE" > smoke.log 2>&1 &
+          PID=$!; for i in $(seq 120); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          kill $PID 2>/dev/null || true; CODE=0; wait $PID || CODE=$?; echo "exit code $CODE"
+          cat smoke.log
+          grep -q "SMOKE OK" smoke.log
+      - name: Screenshots with the real library (for checking the layout)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DATA="$RUNNER_TEMP/data"; mkdir -p "$DATA"
+          gh release download library --pattern greek.db.gz --dir "$RUNNER_TEMP"
+          gunzip -c "$RUNNER_TEMP/greek.db.gz" > "$DATA/greek.db"
+          GREEK_READER_DATA="$DATA" GR_SHOT="$RUNNER_TEMP/shots" "$APP/Contents/MacOS/Greek Reader" > shots.log 2>&1 &
+          PID=$!; for i in $(seq 150); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          kill $PID 2>/dev/null || true
+          cat shots.log; ls -la "$RUNNER_TEMP/shots" || true
+          # also in the log, as small JPEGs in base64 (readable where artifacts can't be downloaded)
+          for f in "$RUNNER_TEMP"/shots/*.png; do
+            sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out "${f%.png}.jpg" > /dev/null
+            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n' | fold -w 20000; echo; echo "SHOT-END"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ github.run_number }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+      - name: Make the .dmg
+        run: |
+          mkdir dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname "Greek Reader" -srcfolder dmg -ov -format UDZO greek-reader-${{ github.run_number }}.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: greek-reader-mac-${{ github.run_number }}
+          path: greek-reader-${{ github.run_number }}.dmg
