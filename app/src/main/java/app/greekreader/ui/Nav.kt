@@ -1,14 +1,10 @@
 package app.greekreader.ui
 
-import android.app.Activity
 import android.net.Uri
-import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -19,6 +15,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.greekreader.LibraryViewModel
 import app.greekreader.data.Library
+import app.greekreader.platform.NavHooks
+import app.greekreader.platform.PlatformBackHandler
+import app.greekreader.platform.rememberLeaveToCaller
+import app.greekreader.platform.rememberNotice
 
 /** Reader route; ref/para/q/whole are set when opened from a search result. */
 private const val READER = "reader/{bookId}?ref={ref}&para={para}&q={q}&whole={whole}"
@@ -38,7 +38,9 @@ private fun searchRoute(authorId: Long, workId: Long? = null, bookId: Long? = nu
 fun AppNav(library: Library, vm: LibraryViewModel) {
     val nav = rememberNavController()
     val idArg = { name: String -> listOf(navArgument(name) { type = NavType.LongType }) }
-    val context = LocalContext.current
+    val notice = rememberNotice()
+    val leaveToCaller = rememberLeaveToCaller()
+    NavHooks(nav)
 
     // A citation from another app (the Greek Bible's lexicon): find the passage, start the reader there.
     val cite = vm.pendingCite
@@ -52,11 +54,11 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
             if (vm.pendingCite === c) vm.pendingCite = null
         }
         if (t == null) {
-            Toast.makeText(context, "Not in the library: ${c.work} ${c.ref}", Toast.LENGTH_LONG).show()
+            notice("Not in the library: ${c.work} ${c.ref}")
             return@LaunchedEffect
         }
         nav.navigate("link/${t.bookId}?ref=${Uri.encode(t.ref)}&para=${t.para}")
-        if (!t.exact) Toast.makeText(context, "Couldn't find ${c.ref}; opened at the start", Toast.LENGTH_LONG).show()
+        if (!t.exact) notice("Couldn't find ${c.ref}; opened at the start")
     }
 
     // A passage cited in a Lexicon entry (classical or biblical): opened on top of the reader, so Back
@@ -66,10 +68,10 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
         scope.launch {
             val t = withContext(Dispatchers.IO) { library.resolveCitation(work, ref) }
             if (t == null) {
-                Toast.makeText(context, "Not in the library: $work $ref", Toast.LENGTH_LONG).show()
+                notice("Not in the library: $work $ref")
             } else {
                 nav.navigate("reader/${t.bookId}?ref=${Uri.encode(t.ref)}&para=${t.para}")
-                if (!t.exact) Toast.makeText(context, "Couldn't find $ref; opened at the start", Toast.LENGTH_LONG).show()
+                if (!t.exact) notice("Couldn't find $ref; opened at the start")
             }
         }
     }
@@ -182,10 +184,10 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
             val args = entry.arguments!!
             val leave = {
                 nav.popBackStack()
-                (context as? Activity)?.moveTaskToBack(true)
+                leaveToCaller()
                 Unit
             }
-            BackHandler { leave() }
+            PlatformBackHandler { leave() }
             ReaderScreen(
                 library = library,
                 prefs = vm.prefs,

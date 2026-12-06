@@ -1,18 +1,15 @@
 package app.greekreader.ui
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import app.greekreader.platform.systemColors
 
-/** Android's serif (Noto Serif) covers polytonic Greek. */
+/** Android's serif (Noto Serif) covers polytonic Greek; on the Mac, Times New Roman does. */
 val GreekFont: FontFamily = FontFamily.Serif
 
 private val Light = lightColorScheme(
@@ -29,11 +26,6 @@ private val Dark = darkColorScheme(
 @Composable
 fun GreekReaderTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    val colors = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(LocalContext.current) else dynamicLightColorScheme(LocalContext.current)
-        dark -> Dark
-        else -> Light
-    }
+    val colors = systemColors(dark) ?: if (dark) Dark else Light
     MaterialTheme(colorScheme = colors, content = content)
 }

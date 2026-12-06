@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -20,7 +19,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -31,8 +29,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalTextToolbar
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
@@ -68,6 +64,7 @@ import app.greekreader.data.Library
 import app.greekreader.data.Passage
 import app.greekreader.data.Patcher
 import app.greekreader.data.ReadingPrefs
+import app.greekreader.platform.ReaderSelection
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -213,49 +210,43 @@ fun ReaderScreen(
                 }
         }
 
-        // Selecting text offers Lexicon / Translate / Parse / Define / Explain / Fix (see SelectionToolbar.kt).
+        // Selecting text offers Lexicon / Translate / Parse / Define / Explain / Fix (platform/Platform.kt: ReaderSelection).
         val source = listOfNotNull(
             ctx.authorName.takeIf { it.isNotEmpty() },
             ctx.work.titleEng ?: ctx.work.displayTitle,
             ctx.book.label.takeIf { ctx.work.bookCount > 1 },
         ).joinToString(", ")
-        val view = LocalView.current
-        val toolbar = remember(view, shown) {
-            ReaderTextToolbar(
-                view,
-                onAiAction = { action, text ->
-                    val texts = shown.map { it.passage }
-                    aiTarget = AiTarget(action, text, contextAround(texts, text, listState.firstVisibleItemIndex), source)
-                },
-                onFix = { text ->
-                    // Fixes are anchored in the library's own text, so look the selection up there.
-                    val sel = Patcher.nfc(text)
-                    val first = listState.firstVisibleItemIndex
-                    val hits = passages.indices.filter { sel in Patcher.flat(passages[it].text) }
-                    if (hits.isEmpty()) {
-                        fixMessage = if (shown.any { sel in Patcher.flat(it.passage.text) }) {
-                            "That selection includes text you've already corrected. Delete that correction " +
-                                "(Settings → Text corrections) and make one fix covering both."
-                        } else {
-                            "Select text within a single ${if (verse) "line" else "section"}, " +
-                                "without the section number."
-                        }
+        ReaderSelection(
+            onAiAction = { action, text ->
+                val texts = shown.map { it.passage }
+                aiTarget = AiTarget(action, text, contextAround(texts, text, listState.firstVisibleItemIndex), source)
+            },
+            onFix = { text ->
+                // Fixes are anchored in the library's own text, so look the selection up there.
+                val sel = Patcher.nfc(text)
+                val first = listState.firstVisibleItemIndex
+                val hits = passages.indices.filter { sel in Patcher.flat(passages[it].text) }
+                if (hits.isEmpty()) {
+                    fixMessage = if (shown.any { sel in Patcher.flat(it.passage.text) }) {
+                        "That selection includes text you've already corrected. Delete that correction " +
+                            "(Settings → Text corrections) and make one fix covering both."
                     } else {
-                        val i = hits.minBy { if (it >= first) it - first else first - it + passages.size }
-                        val p = passages[i]
-                        fixTarget = FixTarget(
-                            passage = p,
-                            selection = sel,
-                            offsets = Patcher.occurrences(p.text, sel),
-                            citation = listOfNotNull(bookRef, p.ref.takeIf { it.isNotEmpty() }).joinToString("."),
-                        )
+                        "Select text within a single ${if (verse) "line" else "section"}, " +
+                            "without the section number."
                     }
-                },
-                onLexicon = { text -> lex = LexState(text) },
-            )
-        }
-
-        CompositionLocalProvider(LocalTextToolbar provides toolbar) { SelectionContainer {
+                } else {
+                    val i = hits.minBy { if (it >= first) it - first else first - it + passages.size }
+                    val p = passages[i]
+                    fixTarget = FixTarget(
+                        passage = p,
+                        selection = sel,
+                        offsets = Patcher.occurrences(p.text, sel),
+                        citation = listOfNotNull(bookRef, p.ref.takeIf { it.isNotEmpty() }).joinToString("."),
+                    )
+                }
+            },
+            onLexicon = { text -> lex = LexState(text) },
+        ) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -280,7 +271,7 @@ fun ReaderScreen(
                     )
                 }
             }
-        } }
+        }
 
         lex?.let { l ->
             LexiconSheet(

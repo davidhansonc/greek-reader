@@ -38,8 +38,9 @@ import androidx.compose.ui.unit.dp
 import app.greekreader.data.AiClient
 import app.greekreader.data.AiSettings
 import app.greekreader.data.KeysBackup
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import app.greekreader.platform.DEVICE
+import app.greekreader.platform.rememberOpenFile
+import app.greekreader.platform.rememberSaveFile
 import kotlinx.coroutines.launch
 
 @Composable
@@ -76,8 +77,8 @@ fun SettingsScreen(
     }
     LaunchedEffect(Unit) { backupName = withContext(Dispatchers.IO) { backup.fileName() } }
 
-    val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u ->
-        if (u == null) return@rememberLauncherForActivityResult
+    val saveFile = rememberSaveFile("application/json") { u ->
+        if (u == null) return@rememberSaveFile
         save()
         scope.launch {
             backup.saveTo(u)
@@ -85,8 +86,8 @@ fun SettingsScreen(
                 .onFailure { backupStatus = (it.message ?: "Couldn't write the file.") to true }
         }
     }
-    val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
-        if (u == null) return@rememberLauncherForActivityResult
+    val openFile = rememberOpenFile { u ->
+        if (u == null) return@rememberOpenFile
         scope.launch {
             backup.restoreFrom(u)
                 .onSuccess { msg ->
@@ -225,7 +226,7 @@ fun SettingsScreen(
             HorizontalDivider()
             Text("Backup file", style = MaterialTheme.typography.titleMedium)
             Text(
-                "The API key and GitHub token are erased if the app is uninstalled. Save them to a file on the phone " +
+                "The API key and GitHub token are erased if the app is uninstalled. Save them to a file on the $DEVICE " +
                     "(e.g. Documents) and restore from it after reinstalling. Installing a new APK over the old one " +
                     "keeps them anyway. Restore also reads the Greek Bible app's backup file.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -235,10 +236,10 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { backupStatus = null; saveFile.launch(KeysBackup.SUGGESTED_NAME) }) {
+                Button(onClick = { backupStatus = null; saveFile(KeysBackup.SUGGESTED_NAME) }) {
                     Text("Save backup file…")
                 }
-                OutlinedButton(onClick = { backupStatus = null; openFile.launch(arrayOf("application/json", "text/plain", "*/*")) }) {
+                OutlinedButton(onClick = { backupStatus = null; openFile() }) {
                     Text("Restore…")
                 }
             }
@@ -252,7 +253,7 @@ fun SettingsScreen(
                 Text(msg, color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
             }
             Text(
-                "The file holds the key and token in plain text: keep it on the phone, not in a shared or synced folder.",
+                "The file holds the key and token in plain text: keep it on the $DEVICE, not in a shared or synced folder.",
                 style = MaterialTheme.typography.bodySmall,
             )
 

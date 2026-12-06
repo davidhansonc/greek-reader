@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "GreekReader"
 include(":app")
+include(":desktop")      // the Mac app: the same Kotlin code with Compose for Desktop
