@@ -116,7 +116,7 @@ compose.desktop {
             modules(
                 "java.sql", "java.naming", "java.net.http", "java.scripting", "jdk.crypto.ec",
                 "jdk.jsobject", "jdk.xml.dom", "jdk.unsupported", "jdk.charsets", "jdk.localedata",
-                "jdk.accessibility",
+                "jdk.accessibility", "jdk.unsupported.desktop",   // JFXPanel (the Lexicon in Swing)
             )
             macOS {
                 bundleID = "app.greekreader.mac"
