@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import app.greekreader.data.DictEntries
 import app.greekreader.data.Library
 import app.greekreader.data.Logeion
+import app.greekreader.data.Parsing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,7 +77,8 @@ fun rememberLexLookup(state: LexState, library: Library, onChange: (LexState) ->
     // 1. The headwords of the selected words.
     LaunchedEffect(state.selection) {
         if (state.heads != null) return@LaunchedEffect
-        val heads = withContext(Dispatchers.IO) { headwords(library, state.selection) }
+        val heads = if (Parsing.isEnglish(state.selection)) emptyList()     // English: the panel lists Greek words instead
+            else withContext(Dispatchers.IO) { headwords(library, state.selection) }
         onChange(state.copy(heads = heads, word = heads.firstOrNull()))
     }
 
@@ -115,7 +117,8 @@ private fun headwords(library: Library, selection: String): List<String> {
     val words = greekWords(selection).take(8).toList()
     val out = LinkedHashSet<String>()
     for (w in words) {
-        val ls = library.lemmas(w)
+        val parsed = library.parse(w).hits.map { it.lemma }.distinct()
+        val ls = (parsed + library.lemmas(w)).distinct()       // the parsing's lemmas first (pipeline/build_parses.py)
         if (ls.isEmpty()) { out.add(Normalizer.normalize(w, Normalizer.Form.NFC)); continue }
         // A headword spelled exactly as the selected word (accents and all) goes first: θεὰ -> θεά, not τίθημι.
         val exact = accentKey(w)

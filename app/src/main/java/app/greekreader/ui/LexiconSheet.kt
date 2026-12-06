@@ -1,6 +1,22 @@
 package app.greekreader.ui
 
 import android.annotation.SuppressLint
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.platform.LocalDensity
 import android.content.Intent
 import android.net.Uri
 import android.webkit.WebResourceRequest
@@ -50,11 +66,13 @@ import app.greekreader.data.ReadingPrefs
 import org.json.JSONArray
 
 /**
- * "Lexicon" in the reader's selection menu: the selected words' headwords (from greek.db's lemma
- * tables) looked up in Logeion, one tab per dictionary. Citations in the entries, classical and
- * biblical, open the passage in this app ([onCite]); Back returns here with the entry open.
+ * The Reference panel (the reading screen's book icon, or "Lexicon" in the selection menu): a word's parsing and
+ * every form of its headword (Parsing tab), its Logeion entries (one tab per dictionary), or for an English word
+ * the Greek words with that meaning. It sits over the bottom of the text without blocking it: tapping a word in the
+ * text looks that word up. Drag the handle to resize (far down closes); Back closes. Citations in the entries,
+ * classical and biblical, open the passage in this app ([onCite]); Back returns here with the entry open.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LexiconSheet(
     state: LexState,
@@ -65,102 +83,96 @@ fun LexiconSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val (lookup, retry) = rememberLexLookup(state, library, onChange).let { it.lookup to it.retry }
+    val l = rememberLexLookup(state, library, onChange)
+    val lookup = l.lookup
     val word = state.word
+    val colors = MaterialTheme.colorScheme
+    BackHandler(onBack = onDismiss)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val full = maxHeight
+        var share by remember { mutableFloatStateOf(prefs.lexHeight.coerceIn(0.3f, 1f)) }
+        val density = LocalDensity.current
+        Surface(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(full * share),
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+            color = colors.surfaceContainerLow,
+            tonalElevation = 2.dp,
+            shadowElevation = 12.dp,
         ) {
-            Text(
-                "LEXICON",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val heads = state.heads
-            if (heads != null && heads.size > 1) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    heads.forEach { h ->
-                        FilterChip(
-                            selected = h == word,
-                            onClick = { if (h != word) onChange(state.copy(word = h, y = 0)) },
-                            label = { Text(h, fontFamily = GreekFont, style = MaterialTheme.typography.titleMedium) },
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // The handle and title line: drag to resize.
+                Column(
+                    Modifier.fillMaxWidth().draggable(
+                        orientation = Orientation.Vertical,
+                        state = rememberDraggableState { dy ->
+                            share = (share - with(density) { dy.toDp() } / full).coerceIn(0.15f, 1f)
+                        },
+                        onDragStopped = {
+                            if (share < 0.25f) { share = prefs.lexHeight; onDismiss() }
+                            else { if (share > 0.9f) share = 1f; prefs.lexHeight = share }
+                        },
+                    ),
+                ) {
+                    Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp), Alignment.Center) {
+                        Box(Modifier.width(40.dp).height(4.dp).background(colors.outlineVariant, RoundedCornerShape(2.dp)))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "REFERENCE",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
                         )
+                        IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close") }
                     }
                 }
-            } else if (word != null) {
-                Text(word, fontFamily = GreekFont, style = MaterialTheme.typography.titleLarge)
-            }
-
-            val height = (LocalConfiguration.current.screenHeightDp * 0.58f).dp
-            when (val l = lookup) {
-                Lookup.Busy -> Box(Modifier.fillMaxWidth().height(height), Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                is Lookup.Failed -> Column(
-                    Modifier.fillMaxWidth().height(height),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(l.message, color = MaterialTheme.colorScheme.error)
-                    OutlinedButton(onClick = retry) { Text("Try again") }
-                }
-                is Lookup.NotFound -> Box(Modifier.fillMaxWidth().height(height)) {
-                    Text(
-                        if (l.word.isEmpty()) "Select a Greek word to look it up."
-                        else "Logeion has no entry for ${l.word}. Try Open in Logeion, which also parses forms.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                is Lookup.Found -> {
-                    val wanted = state.dict ?: prefs.lexDict
-                    val cur = l.dicts.firstOrNull { it.dict == wanted } ?: l.dicts.first()
-                    val index = l.dicts.indexOf(cur)
-                    ScrollableTabRow(selectedTabIndex = index, edgePadding = 0.dp) {
-                        l.dicts.forEachIndexed { i, d ->
-                            Tab(
-                                selected = i == index,
-                                onClick = {
-                                    prefs.lexDict = d.dict
-                                    onChange(state.copy(dict = d.dict, y = 0))
-                                },
-                                text = { Text(d.dict.removeSuffix(" 2024")) },
+                ReferenceInput(state, onChange)
+                val heads = state.heads
+                if (heads != null && heads.size > 1) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        heads.forEach { h ->
+                            FilterChip(
+                                selected = h == word,
+                                onClick = { if (h != word) onChange(state.copy(word = h, y = 0)) },
+                                label = { Text(h, fontFamily = GreekFont, style = MaterialTheme.typography.titleMedium) },
                             )
                         }
                     }
+                }
+                ReferenceBody(
+                    state = state, lookup = lookup, retry = l.retry, library = library, prefs = prefs, onChange = onChange,
+                    modifier = Modifier.fillMaxWidth().weight(1f), tabColor = colors.surfaceContainerLow,
+                ) { entries, mod ->
                     EntryView(
-                        entries = cur,
+                        entries = entries,
                         y = state.y,
-                        modifier = Modifier.fillMaxWidth().height(height),
-                        onCite = { w, r, y -> onChange(state.copy(dict = cur.dict, y = y)); onCite(w, r) },
+                        modifier = mod,
+                        onCite = { w, r, y -> onChange(state.copy(dict = entries.dict, y = y)); onCite(w, r) },
                     )
                 }
-            }
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val site = (lookup as? Lookup.Found)?.word ?: word
-                TextButton(
-                    enabled = site != null,
-                    onClick = {
-                        val uri = Uri.parse(Logeion.SITE + Uri.encode(site ?: ""))
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                    },
-                ) { Text("Open in Logeion ↗") }
-                Text(
-                    "Logeion, University of Chicago",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val site = (lookup as? Lookup.Found)?.word ?: word
+                    TextButton(
+                        enabled = site != null,
+                        onClick = {
+                            val uri = Uri.parse(Logeion.SITE + Uri.encode(site ?: ""))
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                        },
+                    ) { Text("Open in Logeion ↗") }
+                    Text(
+                        "Logeion; parsing: Morpheus (Perseus)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

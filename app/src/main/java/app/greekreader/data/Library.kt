@@ -320,6 +320,100 @@ class Library private constructor(private val db: SQLiteDatabase) {
         return ids.mapNotNull { names[it] }
     }
 
+    /** Whether this greek.db has the parsing tables (pipeline/build_parses.py); older ones don't. */
+    val hasParses: Boolean by lazy {
+        query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'parse_forms'") { true }.isNotEmpty()
+    }
+
+    /** Whether this greek.db has the English index (pipeline/build_english.py). */
+    val hasEnglish: Boolean by lazy {
+        query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'eng_words'") { true }.isNotEmpty()
+    }
+
+    private val parseCodes: Map<Long, String> by lazy {
+        if (!hasParses) emptyMap() else query("SELECT id, code FROM parse_codes") { it.getLong(0) to it.getString(1) }.toMap()
+    }
+    private val parseDial: Map<Long, String> by lazy {
+        if (!hasParses) emptyMap() else query("SELECT id, dial FROM parse_dial") { it.getLong(0) to it.getString(1) }.toMap()
+    }
+
+    private fun lemmaNames(ids: Collection<Long>): Map<Long, String> =
+        if (ids.isEmpty()) emptyMap()
+        else ids.chunked(500).flatMap { ch ->
+            query("SELECT id, lemma FROM parse_lemmas WHERE id IN (${ch.joinToString(",")})") { it.getLong(0) to it.getString(1) }
+        }.toMap()
+
+    /** Raw analyses of one lookup form (Parsing.refKey), or null if the tables don't have it. */
+    private fun parseRow(key: String): Pair<Int, List<Triple<Long, Long, Long>>>? =
+        query("SELECT n, a FROM parse_forms WHERE form = ?", arrayOf(key)) { it.getInt(0) to it.getString(1) }
+            .firstOrNull()?.let { (n, a) ->
+                n to a.split(',').mapNotNull { x ->
+                    x.split('.').takeIf { it.size == 3 }?.let { Triple(it[0].toLong(), it[1].toLong(), it[2].toLong()) }
+                }
+            }
+
+    /** Every analysis of a word form, most likely lemma first; tries movable ν and spelling variants. */
+    fun parse(word: String): WordParse {
+        val k = Parsing.refKey(word)
+        if (!hasParses || k.isEmpty()) return WordParse(word, k, "", emptyList(), 0)
+        var found = k
+        var how = ""
+        var row = parseRow(k)
+        if (row == null) for (v in Parsing.variants(k)) { row = parseRow(v); if (row != null) { found = v; how = "spelling"; break } }
+        if (row == null) return WordParse(word, k, "", emptyList(), 0)
+        val names = lemmaNames(row.second.map { it.first }.toSet())
+        val hits = row.second.mapNotNull { (l, c, d) ->
+            val ln = names[l] ?: return@mapNotNull null
+            Analysis(ln, parseCodes[c] ?: return@mapNotNull null, parseDial[d].orEmpty())
+        }
+        return WordParse(word, found, how, hits, row.first)
+    }
+
+    /** Every form of a lemma in the library, with its analyses for that lemma. */
+    fun lemmaForms(lemma: String): List<LemmaForm> {
+        if (!hasParses) return emptyList()
+        val id = query("SELECT id FROM parse_lemmas WHERE lemma = ? ORDER BY n DESC LIMIT 1", arrayOf(lemma)) { it.getLong(0) }
+            .firstOrNull() ?: return emptyList()
+        val forms = query("SELECT forms FROM parse_lemma_forms WHERE lemma = ?", arrayOf(id.toString())) { it.getString(0) }
+            .firstOrNull()?.split(' ')?.filter { it.isNotEmpty() } ?: return emptyList()
+        val out = mutableListOf<LemmaForm>()
+        forms.take(3000).chunked(400).forEach { ch ->
+            val qs = ch.joinToString(",") { "?" }
+            query("SELECT form, n, a FROM parse_forms WHERE form IN ($qs)", ch.toTypedArray()) {
+                Triple(it.getString(0), it.getInt(1), it.getString(2))
+            }.forEach { (f, n, a) ->
+                a.split(',').forEach { x ->
+                    val t = x.split('.')
+                    if (t.size == 3 && t[0].toLongOrNull() == id) {
+                        out.add(LemmaForm(f, parseCodes[t[1].toLong()] ?: return@forEach, parseDial[t[2].toLong()].orEmpty(), n))
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /** Greek words for an English word or phrase (LSJ's renderings), best first. */
+    fun english(query: String): List<EnglishHit> {
+        if (!hasEnglish) return emptyList()
+        val words = Regex("[A-Za-z]+").findAll(query.lowercase()).map { it.value }
+            .filter { it !in Parsing.ENG_STOP && it.length > 1 }.map(Parsing::engStem).distinct().toList()
+        if (words.isEmpty()) return emptyList()
+        var score: Map<Long, Double>? = null
+        for (w in words) {
+            val m = query("SELECT ids FROM eng_words WHERE word = ?", arrayOf(w)) { it.getString(0) }.firstOrNull()
+                ?.split(',')?.mapNotNull { x -> x.split(':').takeIf { it.size == 2 }?.let { it[0].toLong() to it[1].toDouble() } }
+                ?.toMap() ?: emptyMap()
+            score = score?.let { s -> s.filterKeys { it in m }.mapValues { (k, v) -> v + m[k]!! } } ?: m
+        }
+        val best = score.orEmpty().entries.sortedByDescending { it.value }.take(40).map { it.key }
+        if (best.isEmpty()) return emptyList()
+        val rows = query("SELECT id, lemma, gloss FROM eng_lemmas WHERE id IN (${best.joinToString(",")})") {
+            it.getLong(0) to EnglishHit(it.getString(1), it.getString(2))
+        }.toMap()
+        return best.mapNotNull { rows[it] }
+    }
+
     private fun <T> query(sql: String, args: Array<String>? = null, map: (Cursor) -> T): List<T> =
         db.rawQuery(sql, args).use { c ->
             buildList { while (c.moveToNext()) add(map(c)) }
