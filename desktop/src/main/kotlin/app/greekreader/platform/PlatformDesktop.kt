@@ -21,6 +21,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.Font
 import androidx.navigation.NavHostController
 import app.greekreader.data.AiAction
 import kotlinx.coroutines.launch
@@ -41,6 +45,17 @@ object DesktopUi {
     /** Set while a reader is open: opens the Lexicon for a word (used by the screenshot run, Smoke.kt). */
     var openLexicon: ((String) -> Unit)? = null
 }
+
+/**
+ * Noto Serif, bundled (resources/fonts, SIL Open Font License), as on Android: the Mac's own serif fonts
+ * misplace accents written as separate combining marks.
+ */
+val platformGreekFont: FontFamily = FontFamily(
+    Font("fonts/NotoSerif-Regular.ttf", FontWeight.Normal, FontStyle.Normal),
+    Font("fonts/NotoSerif-Bold.ttf", FontWeight.Bold, FontStyle.Normal),
+    Font("fonts/NotoSerif-Italic.ttf", FontWeight.Normal, FontStyle.Italic),
+    Font("fonts/NotoSerif-BoldItalic.ttf", FontWeight.Bold, FontStyle.Italic),
+)
 
 @Composable
 fun systemColors(dark: Boolean): ColorScheme? = null

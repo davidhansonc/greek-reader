@@ -18,12 +18,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.navigation.NavHostController
 import app.greekreader.data.AiAction
 import app.greekreader.ui.ReaderTextToolbar
 
 // What the phone and the Mac do differently. The Mac app (desktop/) has its own copy of this file,
 // desktop/src/main/kotlin/app/greekreader/platform/Platform.kt, with the same declarations.
+
+/** Android's serif is Noto Serif, which covers polytonic Greek. */
+val platformGreekFont: FontFamily = FontFamily.Serif
 
 /** Material You colours from the wallpaper (Android 12+), or null for the app's own. */
 @Composable

@@ -7,10 +7,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import app.greekreader.platform.platformGreekFont
 import app.greekreader.platform.systemColors
 
-/** Android's serif (Noto Serif) covers polytonic Greek; on the Mac, Times New Roman does. */
-val GreekFont: FontFamily = FontFamily.Serif
+/** Noto Serif, which covers polytonic Greek: Android's own serif; bundled in the Mac app. */
+val GreekFont: FontFamily = platformGreekFont
 
 private val Light = lightColorScheme(
     primary = Color(0xFF7A4A1E),

@@ -84,7 +84,7 @@ java {
 
 sourceSets.main {
     resources.srcDir("../app/src/main/assets")
-    resources.include("lexicon/**")
+    resources.include("lexicon/**", "fonts/**")      // app assets: the Lexicon; desktop: Noto Serif
 }
 
 dependencies {
