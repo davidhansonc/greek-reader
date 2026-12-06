@@ -17,6 +17,8 @@ pipeline/      Python: TEI XML → greek.db (SQLite)
   corrections_tool.py  merge app exports, list fixes, write upstream issue text
   check_report.py  CI guard: fail if the library shrank
   make_manifest.py write manifest.json for the app's updater
+  build_lemmas.py  add the lemma tables to greek.db (word form -> headwords, for the Lexicon)
+  lexicon/         nt_lxx_forms.tsv (NT/LXX lemmas, from the Greek Bible app), make_lsj_works.py
 corpora/       the two corpora (git-ignored)
 app/           Android app (Kotlin, Jetpack Compose)
 .github/workflows/
@@ -61,6 +63,23 @@ last book) is keyed by work URN + book ref + passage ref + para.
 
 `para` is 0 for ordinary passages. A few late commentaries are cited only by
 very long units; those are split into paragraphs (para 1, 2, ...) sharing one ref.
+
+## Lexicon
+
+Select a word (or a few) in the reader and choose **Lexicon**, as in the Greek Bible app. Each word's
+headword is looked up in greek.db's `lemmas` / `lemma_forms` tables (made by `build_lemmas.py` from
+CLTK's Morpheus-based lemmata plus the Greek Bible app's NT/LXX lemmas, keeping only forms that occur
+in the library, ranked by how often each headword occurs). The entries come from
+[Logeion](https://logeion.uchicago.edu) (University of Chicago): LSJ, Middle Liddell, Abbott-Smith,
+DGE, Bailly, Pape ..., one tab per dictionary; the last tab picked is remembered.
+
+Citations in the entries are links into the library: classical ones in LSJ and Middle Liddell
+(through `app/src/main/assets/lexicon/lsj_works.json`, made by `pipeline/lexicon/make_lsj_works.py`
+from Perseus's LSJ) and biblical ones in every dictionary (NT = tlg0031, Septuagint = tlg0527).
+Back returns to the reader with the entry still open.
+
+An older greek.db without the lemma tables still works: the selected word is looked up as it is.
+To add the tables to a database you already have: `python build_lemmas.py ../dist/greek.db`.
 
 ## Fixing errors in the texts
 

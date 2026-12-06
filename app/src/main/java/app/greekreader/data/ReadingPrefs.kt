@@ -14,6 +14,11 @@ class ReadingPrefs(context: Context) {
         get() = prefs.getLong("installed_version", 0L)
         set(v) = prefs.edit().putLong("installed_version", v).apply()
 
+    /** The Lexicon's dictionary tab last picked ("LSJ", "Middle Liddell" ...). */
+    var lexDict: String?
+        get() = prefs.getString("lex_dict", null)
+        set(v) = prefs.edit().putString("lex_dict", v).apply()
+
     data class Position(val ref: String, val para: Int)
     data class LastRead(val workUrn: String, val bookRef: String?, val label: String)
 

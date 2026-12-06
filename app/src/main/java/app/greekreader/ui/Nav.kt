@@ -7,8 +7,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -55,6 +57,21 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
         }
         nav.navigate("link/${t.bookId}?ref=${Uri.encode(t.ref)}&para=${t.para}")
         if (!t.exact) Toast.makeText(context, "Couldn't find ${c.ref}; opened at the start", Toast.LENGTH_LONG).show()
+    }
+
+    // A passage cited in a Lexicon entry (classical or biblical): opened on top of the reader, so Back
+    // returns to the reader with the entry open again.
+    val scope = rememberCoroutineScope()
+    val openCite: (String, String) -> Unit = { work, ref ->
+        scope.launch {
+            val t = withContext(Dispatchers.IO) { library.resolveCitation(work, ref) }
+            if (t == null) {
+                Toast.makeText(context, "Not in the library: $work $ref", Toast.LENGTH_LONG).show()
+            } else {
+                nav.navigate("reader/${t.bookId}?ref=${Uri.encode(t.ref)}&para=${t.para}")
+                if (!t.exact) Toast.makeText(context, "Couldn't find $ref; opened at the start", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     NavHost(nav, startDestination = "authors") {
@@ -144,6 +161,7 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
                 onSearch = { work, bookId ->
                     nav.navigate(searchRoute(work.authorId, work.id, bookId.takeIf { work.bookCount > 1 }))
                 },
+                onCite = openCite,
                 onGoToBook = { id ->
                     // Replace the current reader rather than stacking books.
                     nav.navigate("reader/$id") {
@@ -182,6 +200,7 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
                 onSearch = { work, bookId ->
                     nav.navigate(searchRoute(work.authorId, work.id, bookId.takeIf { work.bookCount > 1 }))
                 },
+                onCite = openCite,
                 onGoToBook = { id ->
                     nav.navigate("link/$id") { popUpTo(LINK) { inclusive = true } }
                 },
