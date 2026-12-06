@@ -93,7 +93,7 @@ fun ReferenceInput(state: LexState, onChange: (LexState) -> Unit) {
             value = text,
             onValueChange = { text = it },
             singleLine = true,
-            placeholder = { Text("Tap a word, or type Greek or English") },
+            placeholder = { Text("Greek or English word") },
             textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = GreekFont),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { go() }),
@@ -190,7 +190,7 @@ fun ParsingView(state: LexState, library: Library, modifier: Modifier, onLemma: 
     }
     LaunchedEffect(state.word) {
         val w = state.word ?: return@LaunchedEffect
-        sections = withContext(Dispatchers.IO) { Parsing.paradigm(library.lemmaForms(w)) }
+        sections = withContext(Dispatchers.IO) { Parsing.paradigm(library.lemmaForms(w), w) }
     }
     val colors = MaterialTheme.colorScheme
     val mine = parses.orEmpty().map { it.found }.toSet()

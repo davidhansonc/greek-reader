@@ -128,8 +128,33 @@ object Parsing {
         return Table(usedC.map(colName), usedR.map { r -> rowName(r) to usedC.map { c -> cells[r]!![c]!! } })
     }
 
-    /** Paradigm of a lemma from its forms in the library. */
-    fun paradigm(all: List<LemmaForm>): List<Section> {
+    /**
+     * A form left out of the paradigm tables (it still parses when looked up): elided (ἄνδρ’), with aphaeresis
+     * (’νήρ), or crasis (τἀνδρός, κἀνδρός: a breathing inside the word after a consonant; ὡνήρ: rough where the
+     * headword is smooth).
+     */
+    fun offParadigm(form: String, lemma: String?): Boolean {
+        if (form.startsWith('’') || form.endsWith('’')) return true
+        val d = Normalizer.normalize(form, Normalizer.Form.NFD)
+        var letter = -1
+        var firstConsonant = false
+        for (c in d) {
+            if (Character.isLetter(c)) {
+                letter++
+                if (letter == 0) firstConsonant = bare(c.toString()).lowercase() !in setOf("α", "ε", "η", "ι", "ο", "υ", "ω", "ρ")
+            } else if ((c == '\u0313' || c == '\u0314') && letter > 0 && firstConsonant) return true
+        }
+        if (lemma != null) {
+            val rough = { s: String -> Normalizer.normalize(s, Normalizer.Form.NFD).take(3).contains('\u0314') }
+            val smooth = { s: String -> Normalizer.normalize(s, Normalizer.Form.NFD).take(3).contains('\u0313') }
+            if (rough(form) && smooth(lemma)) return true
+        }
+        return false
+    }
+
+    /** Paradigm of a lemma from its forms in the library (crasis and elided forms left out). */
+    fun paradigm(all0: List<LemmaForm>, lemma: String? = null): List<Section> {
+        val all = all0.filterNot { offParadigm(it.form, lemma) }
         fun pos(x: LemmaForm) = x.code.substringBefore('-')
         fun p(x: LemmaForm) = x.code.substringAfter('-').padEnd(8, '-')
         val out = mutableListOf<Section>()
