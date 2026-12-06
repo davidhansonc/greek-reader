@@ -53,6 +53,7 @@ def key(w: str) -> str:
     if len(acc) > 1 and w[acc[-1]] == "́":
         w = w[:acc[-1]] + w[acc[-1] + 1:]
     w = "".join(c for c in w if unicodedata.category(c)[0] in "LM" or c == "’")
+    w = re.sub("ϲ$", "ς", w).replace("ϲ", "σ")              # lunate sigma (First1KGreek)
     return unicodedata.normalize("NFC", w)
 
 

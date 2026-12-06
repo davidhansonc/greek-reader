@@ -27,6 +27,8 @@ object Parsing {
         val acc = s.indices.filter { s[it] == '́' || s[it] == '͂' }
         if (acc.size > 1 && s[acc.last()] == '́') s = s.removeRange(acc.last(), acc.last() + 1)
         s = s.filter { Character.isLetter(it) || Character.getType(it) == Character.NON_SPACING_MARK.toInt() || it == '’' }
+        if (s.endsWith("ϲ")) s = s.dropLast(1) + "ς"                     // lunate sigma (First1KGreek)
+        s = s.replace('ϲ', 'σ')
         return Normalizer.normalize(s, Normalizer.Form.NFC)
     }
 
