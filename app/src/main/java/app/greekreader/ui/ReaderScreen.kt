@@ -375,13 +375,14 @@ private fun AnnotatedString.Builder.markFixes(
  * are contiguous (each one takes the gap character at its end), so the paragraph
  * boundaries alone break the lines, with no blank line between them.
  */
-private fun AnnotatedString.Builder.indentSpeakers(text: String, base: Int) {
+private fun AnnotatedString.Builder.indentSpeakers(text: String, base: Int, fontSize: Float) {
     var nl = text.indexOf('\n')
     while (nl >= 0) {
         val next = text.indexOf('\n', nl + 1)
         val end = if (next < 0) base + text.length else base + next + 1
         if (base + nl + 1 < end) {
-            addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = 1.5.em)), base + nl + 1, end)
+            // In sp, not em: the Mac (Compose for Desktop) can only indent by sp.
+            addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = (fontSize * 1.5f).sp)), base + nl + 1, end)
         }
         nl = next
     }
@@ -445,7 +446,7 @@ private fun ProseBlock(s: Shown, fontSize: Float, q: GreekFold.Query?, onFixTap:
         append(flat)
         markSearch(flat, base, q, hl)
         markFixes(s.fixed, base, style, onFixTap)
-        indentSpeakers(p.text, base)
+        indentSpeakers(p.text, base, fontSize)
     }
     Text(
         text,
