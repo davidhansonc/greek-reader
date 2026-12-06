@@ -21,8 +21,11 @@ pipeline/      Python: TEI XML → greek.db (SQLite)
   lexicon/         nt_lxx_forms.tsv (NT/LXX lemmas, from the Greek Bible app), make_lsj_works.py
 corpora/       the two corpora (git-ignored)
 app/           Android app (Kotlin, Jetpack Compose)
+  src/main/java/app/greekreader/platform/Platform.kt   what the phone does its own way (menus, files, toasts)
+desktop/       Mac app: the same Kotlin code with Compose for Desktop (see "Mac app" below)
 .github/workflows/
-  android.yml          builds a debug APK on every push
+  android.yml          builds a debug APK on every push (and compiles the Mac app)
+  mac.yml              builds the Mac app (.dmg); by hand, or on changes to desktop/
   build-library.yml    monthly (and on corrections.json changes): rebuild greek.db, publish it
 LICENSES/TEXTS.md      CC BY-SA attribution for the texts
 ```
@@ -130,3 +133,25 @@ instead of downloading. Bump both when the database schema changes.
 Open the repo root in Android Studio and run the `app` configuration.
 Without a bundled database and without a published library, the app opens
 to its setup screen and reports that no download address is set.
+
+## Mac app
+
+`desktop/` builds the same app for the Mac (Apple Silicon) from the same Kotlin files in
+`app/src/main/java`, with Compose for Desktop. What differs:
+
+- `app/.../platform/Platform.kt` (phone) and `desktop/.../platform/PlatformDesktop.kt` (Mac) declare the same
+  helpers: the reader's selection menu (on the Mac, right-click a selection: Lexicon, Translate, Parse,
+  Define, Explain, Fix), file pickers, messages, colours.
+- The Lexicon is a panel on the right of the reader, its entries shown by JavaFX's WebView with the same
+  `lexicon.js` (`desktop/.../ui/LexiconPanel.kt`).
+- `desktop/src/main/kotlin/android/` has small stand-ins for the Android classes the shared code uses
+  (preferences as JSON files, SQLite through sqlite-jdbc, Uri, Context). Data lives in
+  `~/Library/Application Support/Greek Reader`.
+- The app registers `greekreader://` links, so the Greek Bible Mac app's Lexicon opens passages here,
+  as on the phone. Menu: Go → Back (⌘[), Authors (⇧⌘H), Settings (⌘,).
+
+Build it with GitHub → Actions → "Mac app" → Run workflow; the .dmg is attached to the run. The app isn't
+signed with an Apple Developer ID, so the first time: System Settings → Privacy & Security → "Open Anyway"
+(or `xattr -cr "/Applications/Greek Reader.app"`). Locally: `./gradlew :desktop:run`.
+The Android workflow compiles the Mac app on every push, so a phone-only API slipping into shared code
+shows up there.
