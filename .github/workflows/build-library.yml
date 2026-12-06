@@ -69,7 +69,7 @@ jobs:
       - name: Build Morpheus (Perseus's Greek parser, for the Reference panel's parsing)
         if: steps.fetch.outputs.changed == 'true'
         run: |
-          sudo apt-get install -y -q flex
+          sudo apt-get install -y -q flex libfl-dev      # libfl-dev: flex's library, which Morpheus links (-lfl)
           git clone https://github.com/perseids-tools/morpheus corpora/morpheus
           git -C corpora/morpheus checkout ab6898ffed335fc6169fa02c9940657a9b5a78e0
           cd corpora/morpheus/src && make clean && CFLAGS='-std=gnu89 -fcommon' make && make install
