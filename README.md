@@ -113,6 +113,18 @@ git clone --depth 1 https://github.com/PerseusDL/lexica corpora/lexica
 python pipeline/build_english.py dist/greek.db --lsj corpora/lexica/CTS_XML_TEI/perseus/pdllex/grc/lsj
 ```
 
+## Ancient Maps
+
+On the phone the app links to [Ancient Maps](https://github.com/davidhansonc/ancient-maps) (`ui/AncientMaps.kt`):
+
+- the reader's pin button shows the places cited in the passage on the reading line
+  (`ancientmaps://open?w=tlg0099.tlg001&r=17.3.8`; the map falls back to the section or book when that line
+  cites none);
+- the Reference panel's **Map ↗** looks up the word's headword as a place name (`ancientmaps://open?q=Ἔφεσος`).
+
+The map's place sheets link back with `greekreader://cite`. Ancient Maps has no Mac app, so the Mac version
+leaves these buttons out.
+
 ## Fixing errors in the texts
 
 1. **In the app:** select the wrong text (within one line or section), choose **Fix**, type the

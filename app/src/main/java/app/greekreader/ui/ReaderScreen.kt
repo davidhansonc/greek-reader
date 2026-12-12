@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalDensity
 import app.greekreader.data.Work
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import app.greekreader.data.Library
@@ -68,6 +69,7 @@ import app.greekreader.data.Passage
 import app.greekreader.data.Patcher
 import app.greekreader.data.ReadingPrefs
 import app.greekreader.platform.ReaderSelection
+import app.greekreader.platform.rememberOpenMap
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -145,6 +147,15 @@ fun ReaderScreen(
             if (marks != null) {
                 IconButton(onClick = { marks = null }) {
                     Icon(Icons.Filled.Close, contentDescription = "Clear search highlights")
+                }
+            }
+            val openMap = rememberOpenMap()
+            if (ctx != null && h != null && openMap != null) {
+                // The places cited in this passage, in Ancient Maps.
+                IconButton(onClick = {
+                    openMap(AncientMaps.passage(ctx.work.urn, listOfNotNull(ctx.book.ref?.takeIf { it.isNotEmpty() }, h.ref.takeIf { it.isNotEmpty() }).joinToString(".")))
+                }) {
+                    Icon(Icons.Filled.Place, contentDescription = "Places in this passage (Ancient Maps)")
                 }
             }
             if (ctx != null) {
