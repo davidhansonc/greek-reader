@@ -74,6 +74,7 @@ jobs:
           name: screenshots-${{ github.run_number }}
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
+          retention-days: 3          # old builds clear themselves (the account's artifact storage is limited)
       - name: Make the .dmg
         run: |
           mkdir dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Applications
@@ -82,3 +83,4 @@ jobs:
         with:
           name: greek-reader-mac-${{ github.run_number }}
           path: greek-reader-${{ github.run_number }}.dmg
+          retention-days: 3          # old builds clear themselves (the account's artifact storage is limited)

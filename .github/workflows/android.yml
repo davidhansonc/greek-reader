@@ -33,3 +33,4 @@ jobs:
         with:
           name: app-debug
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 3          # old builds clear themselves (the account's artifact storage is limited)
