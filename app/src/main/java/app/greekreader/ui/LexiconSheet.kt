@@ -63,6 +63,8 @@ import app.greekreader.data.DictEntries
 import app.greekreader.data.Library
 import app.greekreader.data.Logeion
 import app.greekreader.data.ReadingPrefs
+import androidx.compose.ui.text.style.TextAlign
+import app.greekreader.platform.rememberOpenMap
 import org.json.JSONArray
 
 /**
@@ -83,6 +85,7 @@ fun LexiconSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val openMap = rememberOpenMap()
     val l = rememberLexLookup(state, library, onChange)
     val lookup = l.lookup
     val word = state.word
@@ -167,10 +170,19 @@ fun LexiconSheet(
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                         },
                     ) { Text("Open in Logeion ↗") }
+                    // A place name looked up here (its headword, e.g. Ἔφεσος), found in Ancient Maps.
+                    val place = word ?: state.selection.trim().takeIf { it.isNotEmpty() }
+                    if (openMap != null) {
+                        TextButton(enabled = place != null, onClick = { openMap(AncientMaps.place(place ?: "")) }) {
+                            Text("Map ↗")
+                        }
+                    }
                     Text(
                         "Logeion; parsing: Morpheus (Perseus)",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
