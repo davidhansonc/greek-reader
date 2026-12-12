@@ -2,7 +2,7 @@
 # Runs by hand (GitHub -> Actions -> "Mac app" -> Run workflow) and on changes to desktop/ itself. It doesn't run
 # on every push, because macOS runners use up GitHub's free minutes ten times faster than Linux ones; the
 # Android workflow compiles the Mac app on Linux on every push, so a change that breaks it shows up there.
-# The .dmg is attached to the finished run (Artifacts -> greek-reader-mac-<build number>). Unzip it, open the
+# The .dmg is published to the "app" release (releases/download/app/greek-reader-mac.dmg). Open the
 # .dmg and drag the app to Applications, replacing the old one (library, settings and bookmarks are kept, in
 # ~/Library/Application Support/Greek Reader).
 # The app is not signed with an Apple Developer ID, so the first time macOS refuses to open it:
@@ -15,6 +15,9 @@ on:
     paths: ['desktop/**', '.github/workflows/mac.yml']
   pull_request:
     paths: ['desktop/**', '.github/workflows/mac.yml']
+permissions:
+  contents: write
+
 jobs:
   dmg:
     runs-on: macos-latest
@@ -69,8 +72,10 @@ jobs:
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n' | fold -w 20000; echo; echo "SHOT-END"
           done
       - uses: actions/upload-artifact@v4
+        continue-on-error: true   # a full artifact quota must not fail the build
         if: always()
         with:
+          retention-days: 1
           name: screenshots-${{ github.run_number }}
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
@@ -79,6 +84,20 @@ jobs:
           mkdir dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "Greek Reader" -srcfolder dmg -ov -format UDZO greek-reader-${{ github.run_number }}.dmg
       - uses: actions/upload-artifact@v4
+        continue-on-error: true   # a full artifact quota must not fail the build
         with:
+          retention-days: 1
           name: greek-reader-mac-${{ github.run_number }}
           path: greek-reader-${{ github.run_number }}.dmg
+      # The newest build is kept on the "app" release, since artifact storage is limited.
+      - name: Publish to the "app" release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp greek-reader-${{ github.run_number }}.dmg greek-reader-mac.dmg
+          if ! gh release view app >/dev/null 2>&1; then
+            gh release create app --title "App (latest build)" --latest=false --target "${{ github.sha }}" \
+              --notes "Newest app build. Replaced by every build."
+          fi
+          gh release upload app greek-reader-mac.dmg --clobber
