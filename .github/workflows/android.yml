@@ -48,6 +48,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         continue-on-error: true   # a full artifact quota must not fail the build
         with:
-          retention-days: 1
           name: app-debug
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 3          # old builds clear themselves (the account's artifact storage is limited)

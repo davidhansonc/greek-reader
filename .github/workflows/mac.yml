@@ -75,10 +75,10 @@ jobs:
         continue-on-error: true   # a full artifact quota must not fail the build
         if: always()
         with:
-          retention-days: 1
           name: screenshots-${{ github.run_number }}
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
+          retention-days: 3          # old builds clear themselves (the account's artifact storage is limited)
       - name: Make the .dmg
         run: |
           mkdir dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Applications
@@ -86,9 +86,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         continue-on-error: true   # a full artifact quota must not fail the build
         with:
-          retention-days: 1
           name: greek-reader-mac-${{ github.run_number }}
           path: greek-reader-${{ github.run_number }}.dmg
+          retention-days: 3          # old builds clear themselves (the account's artifact storage is limited)
       # The newest build is kept on the "app" release, since artifact storage is limited.
       - name: Publish to the "app" release
         if: github.event_name != 'pull_request'

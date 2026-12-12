@@ -1,6 +1,7 @@
 package app.greekreader.platform
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -64,6 +65,22 @@ fun rememberOpenUrl(): (String) -> Unit {
     val context = LocalContext.current
     return remember(context) {
         { url: String -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }; Unit }
+    }
+}
+
+/** Open an ancientmaps:// link in the Ancient Maps app, or say it isn't installed. Null where there is no such app (the Mac). */
+@Composable
+fun rememberOpenMap(): ((String) -> Unit)? {
+    val context = LocalContext.current
+    return remember(context) {
+        { url: String ->
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (e: ActivityNotFoundException) {
+                Toast.makeText(context, "Ancient Maps isn't installed", Toast.LENGTH_LONG).show()
+            }
+            Unit
+        }
     }
 }
 

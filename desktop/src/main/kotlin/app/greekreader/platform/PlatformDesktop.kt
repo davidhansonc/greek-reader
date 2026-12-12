@@ -95,6 +95,10 @@ fun rememberOpenUrl(): (String) -> Unit = remember {
     { url: String -> runCatching { Desktop.getDesktop().browse(URI(url)) }; Unit }
 }
 
+/** Ancient Maps has no Mac app, so the map buttons are left out here. */
+@Composable
+fun rememberOpenMap(): ((String) -> Unit)? = null
+
 private fun pick(mode: Int, name: String?): File? {
     val d = FileDialog(DesktopUi.window, if (mode == FileDialog.SAVE) "Save" else "Open", mode)
     if (name != null) d.file = name
