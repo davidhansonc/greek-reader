@@ -153,7 +153,7 @@ fun ReaderScreen(
             if (ctx != null && h != null && openMap != null) {
                 // The places cited in this passage, in Ancient Maps.
                 IconButton(onClick = {
-                    openMap(AncientMaps.passage(ctx.work.urn, listOfNotNull(ctx.book.ref.takeIf { it.isNotEmpty() }, h.ref.takeIf { it.isNotEmpty() }).joinToString(".")))
+                    openMap(AncientMaps.passage(ctx.work.urn, listOfNotNull(ctx.book.ref?.takeIf { it.isNotEmpty() }, h.ref.takeIf { it.isNotEmpty() }).joinToString(".")))
                 }) {
                     Icon(Icons.Filled.Place, contentDescription = "Places in this passage (Ancient Maps)")
                 }
