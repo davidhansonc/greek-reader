@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalDensity
 import app.greekreader.data.Work
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import app.greekreader.data.Library
@@ -68,6 +69,7 @@ import app.greekreader.data.Passage
 import app.greekreader.data.Patcher
 import app.greekreader.data.ReadingPrefs
 import app.greekreader.platform.ReaderSelection
+import app.greekreader.platform.rememberOpenUrl
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -103,6 +105,7 @@ fun ReaderScreen(
     }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
+    val openUrl = rememberOpenUrl()
     /** The passage on the reading line: what the bookmark button marks. */
     var here by remember { mutableStateOf<Passage?>(null) }
 
@@ -140,6 +143,17 @@ fun ReaderScreen(
                         bookmarkVector(mark != null),
                         contentDescription = if (mark != null) "Remove bookmark" else "Bookmark this place",
                     )
+                }
+            }
+            if (ctx != null && h != null) {
+                // Ancient Maps (the map app) shows the places cited in this passage, from Pleiades' references.
+                val w = Regex("""tlg\d{4}\.tlg\d{3}""").find(ctx.work.urn)?.value
+                if (w != null) {
+                    IconButton(onClick = {
+                        openUrl("ancientmaps://open?w=$w&r=" + java.net.URLEncoder.encode(h.ref, "UTF-8"))
+                    }) {
+                        Icon(Icons.Filled.Place, contentDescription = "Places in this passage (Ancient Maps)")
+                    }
                 }
             }
             if (marks != null) {
