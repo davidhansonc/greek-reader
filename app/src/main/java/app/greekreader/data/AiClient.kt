@@ -67,6 +67,14 @@ class AiClient(private val apiKey: String, private val model: String) {
     suspend fun run(req: AiRequest): String =
         complete(SYSTEM, userPrompt(req), maxTokens = if (req.action == AiAction.Explain) 2000 else 1500)
 
+    /** English phrase or sentence -> Koine Greek (the Reference panel's English search). Greek only. */
+    suspend fun toGreek(english: String): String = complete(
+        "You translate English into first-century Koine Greek, in the idiom and vocabulary of the Septuagint and the " +
+            "Greek New Testament, written in polytonic Unicode with accents and breathings. Render the LORD / Jehovah / " +
+            "Yahweh (the divine name) as Ιαυε. Reply with the Greek translation only: no transliteration, notes or commentary.",
+        english.take(3000), maxTokens = 1024,
+    )
+
     /** Cheap request used by the Settings screen's "Test key" button. */
     suspend fun test(): String = complete("Reply with the single word: ok", "Test", maxTokens = 5)
 

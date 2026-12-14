@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.greekreader.data.AiSettings
 import app.greekreader.data.DictEntries
 import app.greekreader.data.Library
 import app.greekreader.data.Logeion
@@ -83,6 +84,7 @@ fun LexiconSheet(
     onChange: (LexState) -> Unit,
     onCite: (work: String, ref: String) -> Unit,
     onDismiss: () -> Unit,
+    ai: AiSettings? = null,
 ) {
     val context = LocalContext.current
     val openMap = rememberOpenMap()
@@ -147,7 +149,7 @@ fun LexiconSheet(
                     }
                 }
                 ReferenceBody(
-                    state = state, lookup = lookup, retry = l.retry, library = library, prefs = prefs, onChange = onChange,
+                    state = state, lookup = lookup, retry = l.retry, library = library, prefs = prefs, onChange = onChange, ai = ai,
                     modifier = Modifier.fillMaxWidth().weight(1f), tabColor = colors.surfaceContainerLow,
                 ) { entries, mod ->
                     EntryView(

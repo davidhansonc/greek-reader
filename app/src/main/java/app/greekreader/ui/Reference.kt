@@ -48,6 +48,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.greekreader.data.AiClient
+import app.greekreader.data.AiSettings
 import app.greekreader.data.DictEntries
 import app.greekreader.data.EnglishHit
 import app.greekreader.data.Library
@@ -118,10 +120,11 @@ fun ReferenceBody(
     onChange: (LexState) -> Unit,
     modifier: Modifier,
     tabColor: Color,
+    ai: AiSettings? = null,
     entryView: @Composable (DictEntries, Modifier) -> Unit,
 ) {
     if (Parsing.isEnglish(state.selection)) {
-        EnglishView(state.selection, library, modifier) { lemma -> onChange(LexState(lemma, dict = PARSING_TAB)) }
+        EnglishView(state.selection, library, modifier, ai) { lemma -> onChange(LexState(lemma, dict = PARSING_TAB)) }
         return
     }
     if (state.selection.isBlank()) {
@@ -301,14 +304,43 @@ private fun FormTable(t: Parsing.Table, mine: Set<String>, onForm: (String) -> U
     }
 }
 
-/** English: the Greek words LSJ renders with it, best first; tap one to look it up. */
+/**
+ * English: for a phrase or sentence, first an AI translation into Koine Greek (tap a word to look it up); then the
+ * Greek words LSJ renders with its words, best first; tap one to look it up.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EnglishView(query: String, library: Library, modifier: Modifier, onPick: (String) -> Unit) {
+fun EnglishView(query: String, library: Library, modifier: Modifier, ai: AiSettings? = null, onPick: (String) -> Unit) {
     var hits by remember(query) { mutableStateOf<List<EnglishHit>?>(null) }
     LaunchedEffect(query) { hits = withContext(Dispatchers.IO) { library.english(query) } }
+    val phrase = Regex("[A-Za-z]+").findAll(query).count() > 1
+    var greek by remember(query) { mutableStateOf<Result<String>?>(null) }
+    if (phrase && ai != null && ai.hasKey) LaunchedEffect(query) {
+        greek = runCatching { AiClient(ai.apiKey, ai.model).toGreek(query.trim()) }
+    }
     val colors = MaterialTheme.colorScheme
     Column(modifier.verticalScroll(rememberScrollState())) {
-        Text("GREEK FOR “${query.trim()}”", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+        if (phrase && ai != null) {
+            Text("KOINE GREEK (AI)", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 6.dp))
+            val g = greek
+            when {
+                !ai.hasKey -> Text("Add your Anthropic API key in Settings to translate phrases into Greek.", color = colors.onSurfaceVariant)
+                g == null -> CircularProgressIndicator()
+                g.isFailure -> Text(g.exceptionOrNull()?.message ?: "Translation failed.", color = colors.error)
+                else -> FlowRow {
+                    g.getOrThrow().split(Regex("\\s+")).filter { it.isNotBlank() }.forEach { tok ->
+                        val w = Regex("[\\p{IsGreek}\\p{M}᾽᾿’ʼ']+").find(tok)?.value?.takeIf { s -> s.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.GREEK } }
+                        Text(tok + " ", fontFamily = GreekFont, fontSize = 19.sp,
+                            color = if (w != null) colors.primary else colors.onSurface,
+                            modifier = if (w != null) Modifier.clickable { onPick(w) } else Modifier)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = colors.outlineVariant)
+        }
+        Text(if (phrase) "GREEK WORDS FOR “${query.trim()}”" else "GREEK FOR “${query.trim()}”", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 6.dp))
         val h = hits
         when {

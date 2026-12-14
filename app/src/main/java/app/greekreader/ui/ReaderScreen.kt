@@ -299,6 +299,7 @@ fun ReaderScreen(
                 onChange = { lex = it },
                 onCite = onCite,
                 onDismiss = { lex = null },
+                ai = ai,
             )
         }
 

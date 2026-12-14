@@ -41,6 +41,7 @@ import androidx.compose.ui.awt.SwingPanel
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import app.greekreader.data.AiSettings
 import app.greekreader.data.DictEntries
 import app.greekreader.data.Library
 import app.greekreader.data.Logeion
@@ -71,6 +72,7 @@ fun LexiconSheet(
     onChange: (LexState) -> Unit,
     onCite: (work: String, ref: String) -> Unit,
     onDismiss: () -> Unit,
+    ai: AiSettings? = null,
 ) {
     val l = rememberLexLookup(state, library, onChange)
     val lookup = l.lookup
@@ -113,7 +115,7 @@ fun LexiconSheet(
                 }
 
                 ReferenceBody(
-                    state = state, lookup = lookup, retry = l.retry, library = library, prefs = prefs, onChange = onChange,
+                    state = state, lookup = lookup, retry = l.retry, library = library, prefs = prefs, onChange = onChange, ai = ai,
                     modifier = Modifier.fillMaxWidth().weight(1f), tabColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) { entries, mod ->
                     EntryView(
