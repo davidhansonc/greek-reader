@@ -65,9 +65,13 @@ class AiException(message: String) : IOException(message)
 class AiClient(private val apiKey: String, private val model: String) {
 
     suspend fun run(req: AiRequest): String =
-        complete(SYSTEM, userPrompt(req), maxTokens = if (req.action == AiAction.Explain) 2000 else 1500)
+        if (req.action == AiAction.Translate && isEnglish(req.selection)) toGreek(req.selection)   // Translate goes both ways
+        else complete(SYSTEM, userPrompt(req), maxTokens = if (req.action == AiAction.Explain) 2000 else 1500)
 
-    /** English phrase or sentence -> Koine Greek (the Reference panel's English search). Greek only. */
+    private fun isEnglish(t: String) = t.any { it in 'a'..'z' || it in 'A'..'Z' } &&
+        t.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.GREEK }
+
+    /** English -> Koine Greek (Translate on English text, e.g. the Reference panel's English search). Greek only. */
     suspend fun toGreek(english: String): String = complete(
         "You translate English into first-century Koine Greek, in the idiom and vocabulary of the Septuagint and the " +
             "Greek New Testament, written in polytonic Unicode with accents and breathings. Render the LORD / Jehovah / " +
