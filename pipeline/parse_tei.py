@@ -141,6 +141,10 @@ def element_text(el: etree._Element) -> str:
                 parts.append(node.tail)
             return
         drop = tag in DROP_TAGS or (in_choice and tag in CHOICE_DROP)
+        # Perseus's English translations tag places as <name><reg>Bodrum [27.466,37.5] (inhabited place),
+        # ...</reg><placeName>Halicarnassus</placeName></name>: the <reg> is a gazetteer entry, not text.
+        if tag == "reg" and node.getparent() is not None and node.getparent().tag == "name":
+            drop = True
         if not drop:
             # Block-level boundaries become a space. Plato's dialogues in Perseus mark
             # each change of speaker with an empty <milestone unit="para"/> and no

@@ -7,7 +7,7 @@ on:
     branches: [main]          # a branch must not publish the library the app downloads
     paths: [pipeline/corrections.json, pipeline/parse_tei.py, pipeline/build_db.py, pipeline/overrides.yaml, pipeline/bekker_estimates.tsv,
             pipeline/build_lemmas.py, pipeline/lexicon/nt_lxx_forms.tsv,
-            pipeline/build_parses.py, pipeline/build_english.py, pipeline/lexicon/nt_lxx_parsings.tsv]
+            pipeline/build_parses.py, pipeline/build_english.py, pipeline/build_translations.py, pipeline/lexicon/nt_lxx_parsings.tsv]
   schedule:
     - cron: "23 10 1 * *"     # monthly: the 1st at 10:23 UTC
   workflow_dispatch:
@@ -86,6 +86,11 @@ jobs:
           git -C corpora/lexica checkout 1c34cdf756c63cf37db61bd366d733431dbd7aa0
           python pipeline/build_english.py dist/greek.db --lsj corpora/lexica/CTS_XML_TEI/perseus/pdllex/grc/lsj
 
+      # Its own file (english.db), so the Greek download stays the same size; anchored to greek.db's refs.
+      - name: Add English translations (Perseus and First1KGreek, for reference beside the Greek)
+        if: steps.fetch.outputs.changed == 'true'
+        run: python pipeline/build_translations.py dist/greek.db --out dist/english.db
+
       - name: Compare with the previous build
         if: steps.fetch.outputs.changed == 'true'
         run: python pipeline/check_report.py prev/build_report.json pipeline/build_report.json
@@ -93,9 +98,11 @@ jobs:
       - name: Compress and write manifest
         if: steps.fetch.outputs.changed == 'true'
         run: |
-          gzip -9 -k dist/greek.db
+          gzip -9 -k dist/greek.db dist/english.db
           python pipeline/make_manifest.py dist/greek.db dist/greek.db.gz \
             --url "https://github.com/${{ github.repository }}/releases/download/$TAG/greek.db.gz" \
+            --english dist/english.db dist/english.db.gz \
+              "https://github.com/${{ github.repository }}/releases/download/$TAG/english.db.gz" \
             --out dist/manifest.json
 
       - name: Publish to the "library" release
@@ -105,6 +112,7 @@ jobs:
             gh release create "$TAG" --title "Library" --latest=false \
               --notes "Greek text database used by the app. Updated automatically by the Build library workflow."
           fi
-          gh release upload "$TAG" dist/greek.db.gz corpora/VERSIONS pipeline/build_report.json --clobber
+          gh release upload "$TAG" dist/greek.db.gz dist/english.db.gz corpora/VERSIONS pipeline/build_report.json \
+            pipeline/translations_report.json --clobber
           # Manifest last, so the app never sees it pointing at a file still uploading.
           gh release upload "$TAG" dist/manifest.json --clobber
