@@ -189,7 +189,9 @@ class Library private constructor(private val db: SQLiteDatabase) {
             arrayOf("urn:cts:greekLit:$work.%"), ::readWork,
         ).firstOrNull() ?: return null
         data class Row(val bookId: Long, val bookRef: String?, val ref: String, val para: Int) {
-            val full get() = (if (bookRef == null) ref else "$bookRef.$ref").lowercase()
+            // this.ref: a bare `ref` here is resolveCitation's parameter (the cited ref), which shadows the property,
+            // and made every row "1.1.37" for Iliad 1.37, so only page-letter citations (Stephanus, Bekker) matched.
+            val full get() = (if (bookRef == null) this.ref else "$bookRef.${this.ref}").lowercase()
         }
         val rows = query(
             """SELECT b.id, b.ref, p.ref, p.para FROM passages p JOIN books b ON b.id = p.book_id
