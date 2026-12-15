@@ -1,6 +1,7 @@
 package app.greekreader.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -8,8 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,7 +60,6 @@ fun englishSideWidth(maxWidth: Dp): Dp? =
  * [english] null = this passage has none (or the book is still loading, [loading]); [covers] = the Greek
  * passages the English shown covers ("1.33–1.67"), since Homer's English comes 30-40 lines at a time.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EnglishPanel(
     versions: List<Translation>,
@@ -123,7 +121,8 @@ fun EnglishPanel(
                     }
                 }
                 if (versions.size > 1) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // One row, scrolled sideways when it doesn't fit (Thucydides has four), so the text keeps the room.
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         versions.forEach { v ->
                             FilterChip(
                                 selected = v.id == chosen.id,
