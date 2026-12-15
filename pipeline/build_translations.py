@@ -188,11 +188,15 @@ def norm(ref: tuple[str, ...]) -> tuple[str, ...]:
 
 
 _SPACE_PUNCT = re.compile(r"[ \t]+([,.;:!?)\]])")
+# Perseus puts its line markers between words with no space around them: "fulfillment,<milestone/>from".
+_NO_SPACE = re.compile(r"([,;:!?])(?=[A-Za-z])|(?<=[a-z]{2})([.])(?=[A-Z][a-z])")
 
 
 def tidy(text: str) -> str:
-    """'Halicarnassus , so' -> 'Halicarnassus, so' (the space a dropped tag leaves before punctuation)."""
-    return _SPACE_PUNCT.sub(r"\1", text)
+    """'Halicarnassus , so' -> 'Halicarnassus, so' (the space a dropped tag leaves before punctuation), and
+    'fulfillment,from' -> 'fulfillment, from' (the space a line marker took)."""
+    text = _SPACE_PUNCT.sub(r"\1", text)
+    return _NO_SPACE.sub(lambda m: (m.group(1) or m.group(2)) + " ", text)
 
 
 def align(greek: GreekWork, eng: list[tuple[tuple[str, ...], str]]) -> tuple[list[tuple[int, str, str]], float, int]:

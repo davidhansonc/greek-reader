@@ -22,32 +22,34 @@ data class LibraryManifest(
     val dbSize: Long,         // bytes of greek.db once unpacked
     val schemaVersion: Int,
     val corpusVersions: String,
+    /** english.db, the optional download of English translations (pipeline/build_translations.py), if listed. */
+    val english: LibraryManifest? = null,
 ) {
     val sizeMb: Long get() = size / 1_000_000
 }
 
 /**
- * Puts greek.db in the app's files folder, either from a database bundled in
+ * Puts greek.db (or, with [name], english.db) in the app's files folder, either from a database bundled in
  * assets (handy during development) or by downloading the published release.
  * New databases are written beside the old one and renamed over it, so a
  * failed download never leaves a broken library.
  */
-class LibraryInstaller(private val context: Context) {
+class LibraryInstaller(private val context: Context, private val name: String = DB_NAME) {
 
-    val dbFile = File(context.filesDir, DB_NAME)
-    private val partFile = File(context.filesDir, "$DB_NAME.gz.part")
-    private val tmpFile = File(context.filesDir, "$DB_NAME.tmp")
+    val dbFile = File(context.filesDir, name)
+    private val partFile = File(context.filesDir, "$name.gz.part")
+    private val tmpFile = File(context.filesDir, "$name.tmp")
 
     fun isInstalled(): Boolean = dbFile.exists()
 
     fun hasBundledDb(): Boolean = try {
-        context.assets.open(DB_NAME).close(); true
+        context.assets.open(name).close(); true
     } catch (e: IOException) {
         false
     }
 
     suspend fun installBundled() = withContext(Dispatchers.IO) {
-        context.assets.open(DB_NAME).use { input ->
+        context.assets.open(name).use { input ->
             tmpFile.outputStream().use { input.copyTo(it, BUFFER) }
         }
         commit()
@@ -56,15 +58,17 @@ class LibraryInstaller(private val context: Context) {
     suspend fun fetchManifest(url: String): LibraryManifest = withContext(Dispatchers.IO) {
         val text = open(url).inputStream.bufferedReader().use { it.readText() }
         val j = JSONObject(text)
-        LibraryManifest(
-            version = j.getLong("version"),
-            url = j.getString("url"),
-            sha256 = j.getString("sha256").lowercase(),
-            size = j.getLong("size"),
-            dbSize = j.optLong("db_size"),
-            schemaVersion = j.optInt("schema_version", 1),
+        val version = j.getLong("version")
+        fun read(o: JSONObject) = LibraryManifest(
+            version = version,             // english.db is built with greek.db, from its refs: one version for both
+            url = o.getString("url"),
+            sha256 = o.getString("sha256").lowercase(),
+            size = o.getLong("size"),
+            dbSize = o.optLong("db_size"),
+            schemaVersion = o.optInt("schema_version", 1),
             corpusVersions = j.optString("corpus_versions"),
         )
+        read(j).copy(english = j.optJSONObject("english")?.let(::read))
     }
 
     /**
@@ -108,12 +112,18 @@ class LibraryInstaller(private val context: Context) {
             partFile.delete()
         }
 
-    /** Replace greek.db with the freshly written temp file. The Library must be closed. */
+    /** Replace the database with the freshly written temp file. The Library (or Translations) must be closed. */
     fun commit() {
         if (!tmpFile.renameTo(dbFile)) {
             dbFile.delete()
             if (!tmpFile.renameTo(dbFile)) throw IOException("Could not install the library file")
         }
+    }
+
+    /** Delete the installed database (english.db, from Settings). It must be closed. */
+    fun remove() {
+        cleanUp()
+        dbFile.delete()
     }
 
     fun cleanUp() {

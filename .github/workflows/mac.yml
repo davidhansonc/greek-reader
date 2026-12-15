@@ -60,8 +60,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           DATA="$RUNNER_TEMP/data"; mkdir -p "$DATA"
-          gh release download library --pattern greek.db.gz --dir "$RUNNER_TEMP"
+          gh release download library --pattern greek.db.gz --pattern english.db.gz --dir "$RUNNER_TEMP"
           gunzip -c "$RUNNER_TEMP/greek.db.gz" > "$DATA/greek.db"
+          gunzip -c "$RUNNER_TEMP/english.db.gz" > "$DATA/english.db" || true
           GREEK_READER_DATA="$DATA" GR_SHOT="$RUNNER_TEMP/shots" "$APP/Contents/MacOS/Greek Reader" > shots.log 2>&1 &
           PID=$!; for i in $(seq 150); do kill -0 $PID 2>/dev/null || break; sleep 1; done
           kill $PID 2>/dev/null || true

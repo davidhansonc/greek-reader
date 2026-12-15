@@ -6,6 +6,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import app.greekreader.data.Parsing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,6 +69,9 @@ import app.greekreader.data.Library
 import app.greekreader.data.Passage
 import app.greekreader.data.Patcher
 import app.greekreader.data.ReadingPrefs
+import app.greekreader.data.Translation
+import app.greekreader.data.Translations
+import androidx.compose.runtime.mutableIntStateOf
 import app.greekreader.platform.ReaderSelection
 import app.greekreader.platform.rememberOpenMap
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -90,6 +94,7 @@ fun ReaderScreen(
     onSearch: (work: Work, bookId: Long) -> Unit,
     onGoToBook: (Long) -> Unit,
     onCite: (work: String, ref: String) -> Unit,   // a passage cited in a Lexicon entry
+    translations: Translations? = null,              // english.db, if downloaded (Settings)
 ) {
     val ctx = rememberQuery(library, bookId) { library.bookContext(bookId) }
     val passages = rememberQuery(library, bookId) { library.passages(bookId) }
@@ -105,8 +110,29 @@ fun ReaderScreen(
     }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    /** The passage on the reading line: what the bookmark button marks. */
+    /** The passage on the reading line: what the bookmark button marks, and what the English follows. */
     var here by remember { mutableStateOf<Passage?>(null) }
+    var hereIndex by remember { mutableIntStateOf(-1) }
+
+    // The English (english.db): this work's translations, the one picked, and this book's English by passage ref.
+    val workUrn0 = ctx?.work?.urn
+    val versions = rememberQuery(translations, workUrn0) {
+        if (translations == null || workUrn0 == null) emptyList()
+        else runCatching { translations.forWork(workUrn0) }.getOrDefault(emptyList())
+    }.orEmpty()
+    var pickedId by remember(versions) {
+        mutableStateOf(
+            (versions.firstOrNull { v -> workUrn0 != null && v.translator == prefs.englishChoice(workUrn0) }
+                ?: versions.firstOrNull())?.id,
+        )
+    }
+    val picked: Translation? = versions.firstOrNull { it.id == pickedId }
+    var showEnglish by remember { mutableStateOf(prefs.englishOpen) }
+    val bookRef0 = ctx?.book?.ref
+    val bookEnglish = rememberQuery(translations, picked?.id, bookId, bookRef0) {
+        if (translations == null || picked == null || ctx == null) null
+        else runCatching { translations.book(picked.id, bookRef0) }.getOrNull()
+    }
 
     val title = ctx?.let {
         if (it.work.bookCount > 1) "${it.work.displayTitle} · ${it.book.label}" else it.work.displayTitle
@@ -156,6 +182,16 @@ fun ReaderScreen(
                     openMap(AncientMaps.passage(ctx.work.urn, listOfNotNull(ctx.book.ref?.takeIf { it.isNotEmpty() }, h.ref.takeIf { it.isNotEmpty() }).joinToString(".")))
                 }) {
                     Icon(Icons.Filled.Place, contentDescription = "Places in this passage (Ancient Maps)")
+                }
+            }
+            if (versions.isNotEmpty()) {
+                // The English beside the Greek, following the reading line (EnglishPanel.kt).
+                TextButton(onClick = {
+                    showEnglish = !(showEnglish && lex == null)
+                    prefs.englishOpen = showEnglish
+                    if (showEnglish) lex = null
+                }) {
+                    Text("EN", fontWeight = if (showEnglish && lex == null) FontWeight.Bold else FontWeight.Normal)
                 }
             }
             if (ctx != null) {
@@ -216,7 +252,7 @@ fun ReaderScreen(
                     ?: listState.firstVisibleItemIndex.coerceAtMost(passages.size - 1)
             }
                 .distinctUntilChanged()
-                .collect { i -> here = passages.getOrNull(i) }
+                .collect { i -> here = passages.getOrNull(i); hereIndex = i }
         }
         LaunchedEffect(listState, passages) {
             snapshotFlow { listState.firstVisibleItemIndex }
@@ -225,6 +261,8 @@ fun ReaderScreen(
                     passages.getOrNull(i)?.let { prefs.savePosition(workUrn, bookRef, it.ref, it.para) }
                 }
         }
+
+        val englishShown = showEnglish && lex == null && picked != null
 
         // Selecting text offers Lexicon / Translate / Parse / Define / Explain / Fix (platform/Platform.kt: ReaderSelection).
         val source = listOfNotNull(
@@ -262,15 +300,18 @@ fun ReaderScreen(
                 }
             },
             onLexicon = { text -> lex = LexState(text) },
-        ) {
+        ) { BoxWithConstraints(Modifier.fillMaxSize()) {
+            // The English at the side (a wide window) takes its room from the text; at the bottom (the phone), the
+            // book's end can still scroll up past it.
+            val side = if (englishShown) englishSideWidth(maxWidth) else null
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp,
-                    end = 16.dp,
+                    end = 16.dp + (side ?: 0.dp),
                     top = padding.calculateTopPadding() + 8.dp,
-                    bottom = padding.calculateBottomPadding() + 24.dp,
+                    bottom = padding.calculateBottomPadding() + if (englishShown && side == null) 320.dp else 24.dp,
                 ),
             ) {
                 // Tapping tinted (corrected) text opens that fix for editing.
@@ -289,7 +330,7 @@ fun ReaderScreen(
                     )
                 }
             }
-        }
+        } }
 
         lex?.let { l ->
             LexiconSheet(
@@ -300,6 +341,30 @@ fun ReaderScreen(
                 onCite = onCite,
                 onDismiss = { lex = null },
                 ai = ai,
+            )
+        }
+
+        if (englishShown && picked != null) {
+            val refs = remember(passages) { passages.map { it.ref } }
+            val now = remember(bookEnglish, refs, hereIndex) {
+                bookEnglish?.let { Translations.at(it, refs, hereIndex.coerceAtLeast(0)) }
+            }
+            val covers = now?.let {
+                fun cite(i: Int) = listOfNotNull(bookRef, refs[i].takeIf { r -> r.isNotEmpty() }).joinToString(".")
+                if (refs[it.from] == refs[it.to]) cite(it.from) else "${cite(it.from)}–${refs[it.to]}"
+            }
+            EnglishPanel(
+                versions = versions,
+                chosen = picked,
+                english = now,
+                covers = covers,
+                loading = bookEnglish == null,
+                fontSize = fontSize,
+                onChoose = { v ->
+                    pickedId = v.id
+                    v.translator?.let { prefs.setEnglishChoice(workUrn, it) }
+                },
+                onDismiss = { showEnglish = false; prefs.englishOpen = false },
             )
         }
 

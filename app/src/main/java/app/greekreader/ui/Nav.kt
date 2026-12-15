@@ -164,6 +164,7 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
                     nav.navigate(searchRoute(work.authorId, work.id, bookId.takeIf { work.bookCount > 1 }))
                 },
                 onCite = openCite,
+                translations = vm.translations,
                 onGoToBook = { id ->
                     // Replace the current reader rather than stacking books.
                     nav.navigate("reader/$id") {
@@ -203,6 +204,7 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
                     nav.navigate(searchRoute(work.authorId, work.id, bookId.takeIf { work.bookCount > 1 }))
                 },
                 onCite = openCite,
+                translations = vm.translations,
                 onGoToBook = { id ->
                     nav.navigate("link/$id") { popUpTo(LINK) { inclusive = true } }
                 },
@@ -218,6 +220,7 @@ fun AppNav(library: Library, vm: LibraryViewModel) {
                 correctionCount = vm.corrections.all.size,
                 onCorrections = { nav.navigate("corrections") },
                 onBack = { nav.popBackStack() },
+                english = { EnglishControls(vm) },
             )
         }
         composable("corrections") {

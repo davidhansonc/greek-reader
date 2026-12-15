@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.greekreader.EnglishState
 import app.greekreader.LibraryViewModel
 import app.greekreader.UpdateState
 import app.greekreader.data.Library
@@ -77,6 +78,10 @@ fun AboutScreen(library: Library, vm: LibraryViewModel, onBack: () -> Unit) {
                     "github.com/OpenGreekAndLatin/First1KGreek, licensed CC BY-SA 4.0.",
             )
             Text(
+                "English translations (an optional download, in Settings) come from the same two projects and " +
+                    "the same license. Each one's translator and date is shown under it.",
+            )
+            Text(
                 "The texts have been converted to plain text, and notes and apparatus removed. " +
                     "The converted texts are shared under the same license.",
                 style = MaterialTheme.typography.bodySmall,
@@ -103,7 +108,12 @@ private fun UpdateControls(vm: LibraryViewModel, firstInstall: Boolean) {
                 OutlinedButton(onClick = vm::checkForUpdate) { Text("Check again") }
             }
             is UpdateState.Available -> {
-                Text(if (firstInstall) "Library: ${u.manifest.sizeMb} MB" else "A new library is available (${u.manifest.sizeMb} MB).")
+                val eng = u.manifest.english?.takeIf { vm.translations != null }
+                Text(
+                    if (firstInstall) "Library: ${u.manifest.sizeMb} MB"
+                    else "A new library is available (${u.manifest.sizeMb} MB" +
+                        (eng?.let { ", and ${it.sizeMb} MB for the English" } ?: "") + ")."
+                )
                 Button(onClick = { vm.download(u.manifest) }) { Text("Download") }
             }
             is UpdateState.AppTooOld ->
@@ -116,6 +126,49 @@ private fun UpdateControls(vm: LibraryViewModel, firstInstall: Boolean) {
             is UpdateState.Failed -> {
                 Text(u.message, color = MaterialTheme.colorScheme.error)
                 OutlinedButton(onClick = vm::checkForUpdate) { Text("Try again") }
+            }
+        }
+    }
+}
+
+/** Settings: download, update or remove the English translations (english.db). */
+@Composable
+fun EnglishControls(vm: LibraryViewModel) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("English translations", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "English beside the Greek, for reference: the EN button in the reader shows the English for the passage " +
+                "you're reading, and follows along as you scroll. Most works have one (Perseus and First1KGreek, mostly " +
+                "19th- and early 20th-century translations); some have two to choose from. A separate download of about " +
+                "30 MB, updated with the library.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        val installed = vm.translations != null
+        when (val e = vm.english) {
+            EnglishState.Idle ->
+                if (installed) {
+                    Text("Installed (${vm.englishSize / 1_000_000} MB).", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = vm::removeEnglish) { Text("Remove") }
+                } else {
+                    Button(onClick = vm::downloadEnglish) { Text("Download English") }
+                }
+            EnglishState.Checking -> CircularProgressIndicator()
+            is EnglishState.Downloading -> {
+                LinearProgressIndicator(progress = { e.progress }, modifier = Modifier.fillMaxWidth())
+                Text(
+                    when {
+                        e.library -> "A newer library is out: updating it first, so the English matches. " +
+                            "${(e.progress * 100).toInt()}%"
+                        e.progress >= 1f -> "Unpacking…"
+                        else -> "${(e.progress * 100).toInt()}%"
+                    },
+                )
+                OutlinedButton(onClick = vm::cancelDownload) { Text("Cancel") }
+            }
+            is EnglishState.Failed -> {
+                Text(e.message, color = MaterialTheme.colorScheme.error)
+                Button(onClick = vm::downloadEnglish) { Text(if (installed) "Update English" else "Try again") }
+                if (installed) OutlinedButton(onClick = vm::removeEnglish) { Text("Remove") }
             }
         }
     }
