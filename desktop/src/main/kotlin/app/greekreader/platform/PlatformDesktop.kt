@@ -182,3 +182,6 @@ fun ReaderSelection(
 }
 
 const val DEVICE = "Mac"
+
+/** A Mac window has room: the reader's top bar shows all its buttons (no ⋮ menu). */
+const val COMPACT_TOP_BAR = false

@@ -14,6 +14,22 @@ class ReadingPrefs(context: Context) {
         get() = prefs.getLong("installed_version", 0L)
         set(v) = prefs.edit().putLong("installed_version", v).apply()
 
+    /** The library build english.db came from (0 = not installed): a library update brings the English along. */
+    var englishVersion: Long
+        get() = prefs.getLong("english_version", 0L)
+        set(v) = prefs.edit().putLong("english_version", v).apply()
+
+    /** Whether the reader's English panel was open, so it opens again in the next book. */
+    var englishOpen: Boolean
+        get() = prefs.getString("english_open", null) == "1"
+        set(v) = prefs.edit().putString("english_open", if (v) "1" else "0").apply()
+
+    /** The translation last picked for a work (its translator line), when it has more than one. */
+    fun englishChoice(workUrn: String): String? = prefs.getString("eng|$workUrn", null)
+    fun setEnglishChoice(workUrn: String, translator: String) {
+        prefs.edit().putString("eng|$workUrn", translator).apply()
+    }
+
     /** The Lexicon's dictionary tab last picked ("LSJ", "Middle Liddell" ...). */
     var lexDict: String?
         get() = prefs.getString("lex_dict", null)

@@ -102,7 +102,8 @@ fun smoke() {
 
 /**
  * GR_SHOT=<folder>: pictures of the real app for checking the layout (mac.yml, with a library in
- * GREEK_READER_DATA): a passage opened by a greekreader:// link, then the Lexicon on a word in it.
+ * GREEK_READER_DATA): a passage opened by a greekreader:// link, then the Lexicon on a word in it, then (with
+ * english.db there too) the English panel beside the Iliad and Thucydides, wide and narrow.
  */
 fun screenshots(vm: LibraryViewModel, dir: File) = Thread {
     fun shot(name: String) {
@@ -123,6 +124,21 @@ fun screenshots(vm: LibraryViewModel, dir: File) = Thread {
         SwingUtilities.invokeLater { DesktopUi.openLexicon?.invoke("ψυχή") }
         Thread.sleep(12000)
         shot("3-lexicon")
+        if (vm.translations != null) {
+            // The English panel (with english.db in GREEK_READER_DATA): it opens with the reader once it was open.
+            vm.prefs.englishOpen = true
+            SwingUtilities.invokeLater { vm.openLink(android.net.Uri.parse("greekreader://cite?w=tlg0012.tlg001&r=1.37")) }
+            Thread.sleep(5000)
+            shot("4-english-iliad-1.37")
+            SwingUtilities.invokeLater { vm.openLink(android.net.Uri.parse("greekreader://cite?w=tlg0003.tlg001&r=1.22.1")) }
+            Thread.sleep(5000)
+            shot("5-english-thucydides-1.22")
+            // A narrow window: the phone's layout, the English over the bottom of the text.
+            SwingUtilities.invokeAndWait { DesktopUi.window?.setSize(520, 900) }
+            Thread.sleep(3000)
+            shot("6-english-narrow")
+            vm.prefs.englishOpen = false
+        }
     } catch (e: Throwable) {
         e.printStackTrace()
     } finally {

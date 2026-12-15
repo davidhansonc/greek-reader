@@ -6,6 +6,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import app.greekreader.data.Parsing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,12 +64,20 @@ import app.greekreader.data.Work
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Place
+import app.greekreader.platform.COMPACT_TOP_BAR
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import app.greekreader.data.Library
 import app.greekreader.data.Passage
 import app.greekreader.data.Patcher
 import app.greekreader.data.ReadingPrefs
+import app.greekreader.data.Translation
+import app.greekreader.data.Translations
+import androidx.compose.runtime.mutableIntStateOf
 import app.greekreader.platform.ReaderSelection
 import app.greekreader.platform.rememberOpenMap
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -90,6 +100,7 @@ fun ReaderScreen(
     onSearch: (work: Work, bookId: Long) -> Unit,
     onGoToBook: (Long) -> Unit,
     onCite: (work: String, ref: String) -> Unit,   // a passage cited in a Lexicon entry
+    translations: Translations? = null,              // english.db, if downloaded (Settings)
 ) {
     val ctx = rememberQuery(library, bookId) { library.bookContext(bookId) }
     val passages = rememberQuery(library, bookId) { library.passages(bookId) }
@@ -105,8 +116,29 @@ fun ReaderScreen(
     }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    /** The passage on the reading line: what the bookmark button marks. */
+    /** The passage on the reading line: what the bookmark button marks, and what the English follows. */
     var here by remember { mutableStateOf<Passage?>(null) }
+    var hereIndex by remember { mutableIntStateOf(-1) }
+
+    // The English (english.db): this work's translations, the one picked, and this book's English by passage ref.
+    val workUrn0 = ctx?.work?.urn
+    val versions = rememberQuery(translations, workUrn0) {
+        if (translations == null || workUrn0 == null) emptyList()
+        else runCatching { translations.forWork(workUrn0) }.getOrDefault(emptyList())
+    }.orEmpty()
+    var pickedId by remember(versions) {
+        mutableStateOf(
+            (versions.firstOrNull { v -> workUrn0 != null && v.translator == prefs.englishChoice(workUrn0) }
+                ?: versions.firstOrNull())?.id,
+        )
+    }
+    val picked: Translation? = versions.firstOrNull { it.id == pickedId }
+    var showEnglish by remember { mutableStateOf(prefs.englishOpen) }
+    val bookRef0 = ctx?.book?.ref
+    val bookEnglish = rememberQuery(translations, picked?.id, bookId, bookRef0) {
+        if (translations == null || picked == null || ctx == null) null
+        else runCatching { translations.book(picked.id, bookRef0) }.getOrNull()
+    }
 
     val title = ctx?.let {
         if (it.work.bookCount > 1) "${it.work.displayTitle} · ${it.book.label}" else it.work.displayTitle
@@ -119,13 +151,15 @@ fun ReaderScreen(
         snackbarHost = { SnackbarHost(snack) },
         actions = {
             val h = here
-            if (ctx != null && h != null) {
-                val mark = bookmarks.find(ctx.work.urn, ctx.book.ref, h.ref, h.para)
-                fun tell(msg: String, undo: () -> Unit) = scope.launch {
-                    snack.currentSnackbarData?.dismiss()
-                    if (snack.showSnackbar(msg, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) undo()
-                }
-                IconButton(onClick = {
+            val openMap = rememberOpenMap()
+            val mark = if (ctx != null && h != null) bookmarks.find(ctx.work.urn, ctx.book.ref, h.ref, h.para) else null
+            fun tell(msg: String, undo: () -> Unit) = scope.launch {
+                snack.currentSnackbarData?.dismiss()
+                if (snack.showSnackbar(msg, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) undo()
+            }
+            // What the buttons (or, on the phone, the ⋮ menu) do; null where it doesn't apply here.
+            val toggleBookmark: (() -> Unit)? = if (ctx != null && h != null) {
+                {
                     if (mark != null) {
                         val i = bookmarks.remove(mark)
                         tell("Removed ${mark.label}") { bookmarks.add(mark, i) }
@@ -137,25 +171,49 @@ fun ReaderScreen(
                         bookmarks.add(b)
                         tell("Bookmarked ${b.label}") { bookmarks.remove(b) }
                     }
-                }) {
-                    Icon(
-                        bookmarkVector(mark != null),
-                        contentDescription = if (mark != null) "Remove bookmark" else "Bookmark this place",
-                    )
                 }
-            }
+            } else null
+            // The places cited in this passage, in Ancient Maps.
+            val showPlaces: (() -> Unit)? = if (ctx != null && h != null && openMap != null) {
+                {
+                    openMap(AncientMaps.passage(ctx.work.urn, listOfNotNull(ctx.book.ref?.takeIf { it.isNotEmpty() }, h.ref.takeIf { it.isNotEmpty() }).joinToString(".")))
+                }
+            } else null
+            // The English beside the Greek, following the reading line (EnglishPanel.kt).
+            val englishOn = showEnglish && lex == null
+            val toggleEnglish: (() -> Unit)? = if (versions.isNotEmpty()) {
+                {
+                    showEnglish = !englishOn
+                    prefs.englishOpen = showEnglish
+                    if (showEnglish) lex = null
+                }
+            } else null
+            val smaller = { fontSize = (fontSize - 2f).coerceAtLeast(12f); prefs.fontSize = fontSize }
+            val larger = { fontSize = (fontSize + 2f).coerceAtMost(40f); prefs.fontSize = fontSize }
+
             if (marks != null) {
                 IconButton(onClick = { marks = null }) {
                     Icon(Icons.Filled.Close, contentDescription = "Clear search highlights")
                 }
             }
-            val openMap = rememberOpenMap()
-            if (ctx != null && h != null && openMap != null) {
-                // The places cited in this passage, in Ancient Maps.
-                IconButton(onClick = {
-                    openMap(AncientMaps.passage(ctx.work.urn, listOfNotNull(ctx.book.ref?.takeIf { it.isNotEmpty() }, h.ref.takeIf { it.isNotEmpty() }).joinToString(".")))
-                }) {
-                    Icon(Icons.Filled.Place, contentDescription = "Places in this passage (Ancient Maps)")
+            if (!COMPACT_TOP_BAR) {
+                toggleBookmark?.let {
+                    IconButton(onClick = it) {
+                        Icon(
+                            bookmarkVector(mark != null),
+                            contentDescription = if (mark != null) "Remove bookmark" else "Bookmark this place",
+                        )
+                    }
+                }
+                showPlaces?.let {
+                    IconButton(onClick = it) {
+                        Icon(Icons.Filled.Place, contentDescription = "Places in this passage (Ancient Maps)")
+                    }
+                }
+                toggleEnglish?.let {
+                    TextButton(onClick = it) {
+                        Text("EN", fontWeight = if (englishOn) FontWeight.Bold else FontWeight.Normal)
+                    }
                 }
             }
             if (ctx != null) {
@@ -165,11 +223,50 @@ fun ReaderScreen(
                     Icon(bookVector, contentDescription = "Reference: parsing and dictionaries")
                 }
             }
-            TextButton(onClick = { fontSize = (fontSize - 2f).coerceAtLeast(12f); prefs.fontSize = fontSize }) {
-                Text("A−", fontSize = 14.sp)
-            }
-            TextButton(onClick = { fontSize = (fontSize + 2f).coerceAtMost(40f); prefs.fontSize = fontSize }) {
-                Text("A+", fontSize = 18.sp)
+            if (!COMPACT_TOP_BAR) {
+                TextButton(onClick = smaller) { Text("A−", fontSize = 14.sp) }
+                TextButton(onClick = larger) { Text("A+", fontSize = 18.sp) }
+            } else {
+                // The phone: the rest in one menu, so the title keeps the room.
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menu = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        toggleBookmark?.let { act ->
+                            DropdownMenuItem(
+                                text = { Text(if (mark != null) "Remove bookmark" else "Bookmark this place") },
+                                leadingIcon = { Icon(bookmarkVector(mark != null), contentDescription = null) },
+                                onClick = { menu = false; act() },
+                            )
+                        }
+                        toggleEnglish?.let { act ->
+                            DropdownMenuItem(
+                                text = { Text("English") },
+                                leadingIcon = { Text("EN", fontWeight = FontWeight.Bold, fontSize = 13.sp) },
+                                trailingIcon = { if (englishOn) Icon(Icons.Filled.Check, contentDescription = "Showing") },
+                                onClick = { menu = false; act() },
+                            )
+                        }
+                        showPlaces?.let { act ->
+                            DropdownMenuItem(
+                                text = { Text("Places in this passage") },
+                                leadingIcon = { Icon(Icons.Filled.Place, contentDescription = null) },
+                                onClick = { menu = false; act() },
+                            )
+                        }
+                        // Text size: the menu stays open, so a few taps get it right.
+                        Row(
+                            Modifier.padding(start = 12.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Text size", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp))
+                            TextButton(onClick = smaller, enabled = fontSize > 12f) { Text("A−", fontSize = 14.sp) }
+                            TextButton(onClick = larger, enabled = fontSize < 40f) { Text("A+", fontSize = 18.sp) }
+                        }
+                    }
+                }
             }
         },
     ) { padding ->
@@ -216,7 +313,7 @@ fun ReaderScreen(
                     ?: listState.firstVisibleItemIndex.coerceAtMost(passages.size - 1)
             }
                 .distinctUntilChanged()
-                .collect { i -> here = passages.getOrNull(i) }
+                .collect { i -> here = passages.getOrNull(i); hereIndex = i }
         }
         LaunchedEffect(listState, passages) {
             snapshotFlow { listState.firstVisibleItemIndex }
@@ -225,6 +322,8 @@ fun ReaderScreen(
                     passages.getOrNull(i)?.let { prefs.savePosition(workUrn, bookRef, it.ref, it.para) }
                 }
         }
+
+        val englishShown = showEnglish && lex == null && picked != null
 
         // Selecting text offers Lexicon / Translate / Parse / Define / Explain / Fix (platform/Platform.kt: ReaderSelection).
         val source = listOfNotNull(
@@ -262,15 +361,18 @@ fun ReaderScreen(
                 }
             },
             onLexicon = { text -> lex = LexState(text) },
-        ) {
+        ) { BoxWithConstraints(Modifier.fillMaxSize()) {
+            // The English at the side (a wide window) takes its room from the text; at the bottom (the phone), the
+            // book's end can still scroll up past it.
+            val side = if (englishShown) englishSideWidth(maxWidth) else null
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp,
-                    end = 16.dp,
+                    end = 16.dp + (side ?: 0.dp),
                     top = padding.calculateTopPadding() + 8.dp,
-                    bottom = padding.calculateBottomPadding() + 24.dp,
+                    bottom = padding.calculateBottomPadding() + if (englishShown && side == null) 320.dp else 24.dp,
                 ),
             ) {
                 // Tapping tinted (corrected) text opens that fix for editing.
@@ -289,7 +391,7 @@ fun ReaderScreen(
                     )
                 }
             }
-        }
+        } }
 
         lex?.let { l ->
             LexiconSheet(
@@ -300,6 +402,30 @@ fun ReaderScreen(
                 onCite = onCite,
                 onDismiss = { lex = null },
                 ai = ai,
+            )
+        }
+
+        if (englishShown && picked != null) {
+            val refs = remember(passages) { passages.map { it.ref } }
+            val now = remember(bookEnglish, refs, hereIndex) {
+                bookEnglish?.let { Translations.at(it, refs, hereIndex.coerceAtLeast(0)) }
+            }
+            val covers = now?.let {
+                fun cite(i: Int) = listOfNotNull(bookRef, refs[i].takeIf { r -> r.isNotEmpty() }).joinToString(".")
+                if (refs[it.from] == refs[it.to]) cite(it.from) else "${cite(it.from)}–${refs[it.to]}"
+            }
+            EnglishPanel(
+                versions = versions,
+                chosen = picked,
+                english = now,
+                covers = covers,
+                loading = bookEnglish == null,
+                fontSize = fontSize,
+                onChoose = { v ->
+                    pickedId = v.id
+                    v.translator?.let { prefs.setEnglishChoice(workUrn, it) }
+                },
+                onDismiss = { showEnglish = false; prefs.englishOpen = false },
             )
         }
 

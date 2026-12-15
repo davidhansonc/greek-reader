@@ -51,6 +51,7 @@ fun SettingsScreen(
     correctionCount: Int,
     onCorrections: () -> Unit,
     onBack: () -> Unit,
+    english: @Composable () -> Unit = {},      // the English translations download (SetupAndAbout.kt: EnglishControls)
 ) {
     var key by remember { mutableStateOf(ai.apiKey) }
     var showKey by remember { mutableStateOf(false) }
@@ -111,6 +112,9 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            english()
+
+            HorizontalDivider()
             Text("AI help (Translate, Parse, Define, Explain, AI search)", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Select text in the reader to translate, parse, define or explain it with Claude, or ask questions " +

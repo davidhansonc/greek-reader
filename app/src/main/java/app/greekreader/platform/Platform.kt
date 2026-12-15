@@ -164,3 +164,6 @@ fun ReaderSelection(
 
 /** Where the keys backup file is kept, in words for Settings. */
 const val DEVICE = "phone"
+
+/** The reader's top bar keeps one button (Reference) and puts the rest in a ⋮ menu: a phone's bar is narrow. */
+const val COMPACT_TOP_BAR = true
