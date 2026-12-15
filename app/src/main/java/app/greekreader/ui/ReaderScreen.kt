@@ -6,6 +6,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import app.greekreader.data.Parsing
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,6 +64,11 @@ import app.greekreader.data.Work
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Place
+import app.greekreader.platform.COMPACT_TOP_BAR
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import app.greekreader.data.Library
@@ -145,13 +151,15 @@ fun ReaderScreen(
         snackbarHost = { SnackbarHost(snack) },
         actions = {
             val h = here
-            if (ctx != null && h != null) {
-                val mark = bookmarks.find(ctx.work.urn, ctx.book.ref, h.ref, h.para)
-                fun tell(msg: String, undo: () -> Unit) = scope.launch {
-                    snack.currentSnackbarData?.dismiss()
-                    if (snack.showSnackbar(msg, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) undo()
-                }
-                IconButton(onClick = {
+            val openMap = rememberOpenMap()
+            val mark = if (ctx != null && h != null) bookmarks.find(ctx.work.urn, ctx.book.ref, h.ref, h.para) else null
+            fun tell(msg: String, undo: () -> Unit) = scope.launch {
+                snack.currentSnackbarData?.dismiss()
+                if (snack.showSnackbar(msg, "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) undo()
+            }
+            // What the buttons (or, on the phone, the ⋮ menu) do; null where it doesn't apply here.
+            val toggleBookmark: (() -> Unit)? = if (ctx != null && h != null) {
+                {
                     if (mark != null) {
                         val i = bookmarks.remove(mark)
                         tell("Removed ${mark.label}") { bookmarks.add(mark, i) }
@@ -163,35 +171,49 @@ fun ReaderScreen(
                         bookmarks.add(b)
                         tell("Bookmarked ${b.label}") { bookmarks.remove(b) }
                     }
-                }) {
-                    Icon(
-                        bookmarkVector(mark != null),
-                        contentDescription = if (mark != null) "Remove bookmark" else "Bookmark this place",
-                    )
                 }
-            }
+            } else null
+            // The places cited in this passage, in Ancient Maps.
+            val showPlaces: (() -> Unit)? = if (ctx != null && h != null && openMap != null) {
+                {
+                    openMap(AncientMaps.passage(ctx.work.urn, listOfNotNull(ctx.book.ref?.takeIf { it.isNotEmpty() }, h.ref.takeIf { it.isNotEmpty() }).joinToString(".")))
+                }
+            } else null
+            // The English beside the Greek, following the reading line (EnglishPanel.kt).
+            val englishOn = showEnglish && lex == null
+            val toggleEnglish: (() -> Unit)? = if (versions.isNotEmpty()) {
+                {
+                    showEnglish = !englishOn
+                    prefs.englishOpen = showEnglish
+                    if (showEnglish) lex = null
+                }
+            } else null
+            val smaller = { fontSize = (fontSize - 2f).coerceAtLeast(12f); prefs.fontSize = fontSize }
+            val larger = { fontSize = (fontSize + 2f).coerceAtMost(40f); prefs.fontSize = fontSize }
+
             if (marks != null) {
                 IconButton(onClick = { marks = null }) {
                     Icon(Icons.Filled.Close, contentDescription = "Clear search highlights")
                 }
             }
-            val openMap = rememberOpenMap()
-            if (ctx != null && h != null && openMap != null) {
-                // The places cited in this passage, in Ancient Maps.
-                IconButton(onClick = {
-                    openMap(AncientMaps.passage(ctx.work.urn, listOfNotNull(ctx.book.ref?.takeIf { it.isNotEmpty() }, h.ref.takeIf { it.isNotEmpty() }).joinToString(".")))
-                }) {
-                    Icon(Icons.Filled.Place, contentDescription = "Places in this passage (Ancient Maps)")
+            if (!COMPACT_TOP_BAR) {
+                toggleBookmark?.let {
+                    IconButton(onClick = it) {
+                        Icon(
+                            bookmarkVector(mark != null),
+                            contentDescription = if (mark != null) "Remove bookmark" else "Bookmark this place",
+                        )
+                    }
                 }
-            }
-            if (versions.isNotEmpty()) {
-                // The English beside the Greek, following the reading line (EnglishPanel.kt).
-                TextButton(onClick = {
-                    showEnglish = !(showEnglish && lex == null)
-                    prefs.englishOpen = showEnglish
-                    if (showEnglish) lex = null
-                }) {
-                    Text("EN", fontWeight = if (showEnglish && lex == null) FontWeight.Bold else FontWeight.Normal)
+                showPlaces?.let {
+                    IconButton(onClick = it) {
+                        Icon(Icons.Filled.Place, contentDescription = "Places in this passage (Ancient Maps)")
+                    }
+                }
+                toggleEnglish?.let {
+                    TextButton(onClick = it) {
+                        Text("EN", fontWeight = if (englishOn) FontWeight.Bold else FontWeight.Normal)
+                    }
                 }
             }
             if (ctx != null) {
@@ -201,11 +223,50 @@ fun ReaderScreen(
                     Icon(bookVector, contentDescription = "Reference: parsing and dictionaries")
                 }
             }
-            TextButton(onClick = { fontSize = (fontSize - 2f).coerceAtLeast(12f); prefs.fontSize = fontSize }) {
-                Text("A−", fontSize = 14.sp)
-            }
-            TextButton(onClick = { fontSize = (fontSize + 2f).coerceAtMost(40f); prefs.fontSize = fontSize }) {
-                Text("A+", fontSize = 18.sp)
+            if (!COMPACT_TOP_BAR) {
+                TextButton(onClick = smaller) { Text("A−", fontSize = 14.sp) }
+                TextButton(onClick = larger) { Text("A+", fontSize = 18.sp) }
+            } else {
+                // The phone: the rest in one menu, so the title keeps the room.
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menu = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        toggleBookmark?.let { act ->
+                            DropdownMenuItem(
+                                text = { Text(if (mark != null) "Remove bookmark" else "Bookmark this place") },
+                                leadingIcon = { Icon(bookmarkVector(mark != null), contentDescription = null) },
+                                onClick = { menu = false; act() },
+                            )
+                        }
+                        toggleEnglish?.let { act ->
+                            DropdownMenuItem(
+                                text = { Text("English") },
+                                leadingIcon = { Text("EN", fontWeight = FontWeight.Bold, fontSize = 13.sp) },
+                                trailingIcon = { if (englishOn) Icon(Icons.Filled.Check, contentDescription = "Showing") },
+                                onClick = { menu = false; act() },
+                            )
+                        }
+                        showPlaces?.let { act ->
+                            DropdownMenuItem(
+                                text = { Text("Places in this passage") },
+                                leadingIcon = { Icon(Icons.Filled.Place, contentDescription = null) },
+                                onClick = { menu = false; act() },
+                            )
+                        }
+                        // Text size: the menu stays open, so a few taps get it right.
+                        Row(
+                            Modifier.padding(start = 12.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Text size", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp))
+                            TextButton(onClick = smaller, enabled = fontSize > 12f) { Text("A−", fontSize = 14.sp) }
+                            TextButton(onClick = larger, enabled = fontSize < 40f) { Text("A+", fontSize = 18.sp) }
+                        }
+                    }
+                }
             }
         },
     ) { padding ->
