@@ -33,3 +33,12 @@ edition is stored per work in greek.db (works.edition_desc).
 
 The app's source code is not covered by this file. Add a LICENSE file at the
 repository root for the code.
+
+## English translations (english.db, an optional download)
+- The `<ti:translation xml:lang="eng">` files of Perseus canonical-greekLit and
+  First1KGreek (CC BY-SA 4.0, as above), converted to plain text by
+  pipeline/build_translations.py and shared under the same license.
+- Each translation's translator, date and printed source are stored with it
+  (english.db, table `translations`). Most are 19th- and early 20th-century;
+  some are later Loeb volumes that Perseus distributes by arrangement, so the
+  CC BY-SA license, not public-domain status, is what covers them.

@@ -2,6 +2,7 @@
 /corpora/
 /dist/
 pipeline/build_report.json
+pipeline/translations_report.json
 __pycache__/
 *.pyc
 .venv/

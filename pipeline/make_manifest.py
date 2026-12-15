@@ -26,6 +26,9 @@ def main(argv=None):
     ap.add_argument("gz", type=Path)
     ap.add_argument("--url", required=True, help="public download URL of the .gz file")
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--english", nargs=3, metavar=("DB", "GZ", "URL"),
+                    help="english.db, its .gz and the .gz's download URL (build_translations.py): an optional, "
+                         "separate download, listed under \"english\"")
     args = ap.parse_args(argv)
 
     con = sqlite3.connect(args.db)
@@ -43,6 +46,21 @@ def main(argv=None):
         "built_at": meta.get("built_at"),
         "corpus_versions": meta.get("corpus_versions", ""),
     }
+    if args.english:
+        edb, egz, eurl = Path(args.english[0]), Path(args.english[1]), args.english[2]
+        con = sqlite3.connect(edb)
+        emeta = dict(con.execute("SELECT key, value FROM meta"))
+        n = con.execute("SELECT COUNT(*) FROM translations").fetchone()[0]
+        con.close()
+        manifest["english"] = {
+            "url": eurl,
+            "sha256": sha256(egz),
+            "size": egz.stat().st_size,
+            "db_size": edb.stat().st_size,
+            "schema_version": int(emeta.get("schema_version", "1")),
+            "built_at": emeta.get("built_at"),
+            "translations": n,
+        }
     args.out.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(json.dumps(manifest, indent=2))
 
